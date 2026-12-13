@@ -1,6 +1,6 @@
 /* Service Worker – THỬ NGHIỆM Web Push "Yên tâm về con". Chạy nền trên điện thoại, kể cả khi app đã đóng. */
 importScripts('config.js');
-var PHIEN_BAN = 'sw-4.2';
+var PHIEN_BAN = 'sw-4.3';
 
 self.addEventListener('install', function () { self.skipWaiting(); });
 self.addEventListener('activate', function (e) { e.waitUntil(self.clients.claim()); });
@@ -56,7 +56,7 @@ self.addEventListener('pushsubscriptionchange', function (event) {
   }).then(function (ch) {
     if (!ch || !ch.k || !ch.khoa) return;
     return self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uToBytes(ch.khoa) }).then(function (sub) {
-      return guiVe({ lenh: 'dangKy', k: ch.k, sub: sub.toJSON(), tenMay: ch.tenMay || '', nenTang: ch.nenTang || '', ua: 'pushsubscriptionchange' });
+      return guiVe({ lenh: 'dangKy', k: ch.k, sub: sub.toJSON(), tenMay: ch.tenMay || '', nenTang: ch.nenTang || '', ua: 'pushsubscriptionchange', caiDatId: ch.caiDatId || '' });
     });
   }));
 });

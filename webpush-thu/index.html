@@ -98,6 +98,9 @@
   if (tham.get('k')) luu.set('gdcm_k', tham.get('k'));
   var K = luu.get('gdcm_k');
   var dkId = luu.get('gdcm_dk');
+  // Định danh cài đặt ngẫu nhiên (không gắn với máy/người): để máy chủ biết đăng ký mới thay đăng ký cũ của chính cài đặt này
+  var caiDatId = luu.get('gdcm_cd');
+  if (!caiDatId) { caiDatId = Array.from(crypto.getRandomValues(new Uint8Array(16))).map(function (b) { return ('0' + b.toString(16)).slice(-2); }).join(''); luu.set('gdcm_cd', caiDatId); }
   var khoaVapid = null;
 
   function api(lenh, du) {
@@ -111,11 +114,11 @@
   function luuChoSW() {   // để Service Worker tự đăng ký lại khi trình duyệt đổi đăng ký
     if (!('caches' in window) || !khoaVapid) return;
     caches.open('gdcm-cauhinh').then(function (c) {
-      c.put('cauhinh.json', new Response(JSON.stringify({ k: K, khoa: khoaVapid, tenMay: $('tenMay').value, nenTang: nenTang })));
+      c.put('cauhinh.json', new Response(JSON.stringify({ k: K, khoa: khoaVapid, tenMay: $('tenMay').value, nenTang: nenTang, caiDatId: caiDatId })));
     }).catch(function () {});
   }
 
-  $('chanTrang').textContent = 'Máy: ' + nenTang + (dungRieng ? ' · mở từ Màn hình chính' : ' · mở trong trình duyệt') + ' · trang v4.2';
+  $('chanTrang').textContent = 'Máy: ' + nenTang + (dungRieng ? ' · mở từ Màn hình chính' : ' · mở trong trình duyệt') + ' · trang v4.3';
 
   // ---- Các trường hợp KHÔNG nhận được thông báo: nói rõ cách xử lý ----
   if (trongApp) {
@@ -162,7 +165,7 @@
   }
   function guiDangKy(sub) {
     luu.set('gdcm_tenmay', $('tenMay').value);
-    return api('dangKy', { sub: sub.toJSON(), tenMay: $('tenMay').value, nenTang: nenTang, ua: ua }).then(function (r) {
+    return api('dangKy', { sub: sub.toJSON(), tenMay: $('tenMay').value, nenTang: nenTang, ua: ua, caiDatId: caiDatId }).then(function (r) {
       if (!r.ok) throw new Error(r.loi); dkId = r.id; luu.set('gdcm_dk', r.id); luuChoSW(); return r;
     });
   }
