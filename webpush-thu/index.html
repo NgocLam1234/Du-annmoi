@@ -40,6 +40,7 @@
 <header><b>Thử thông báo – Yên tâm về con</b><small>BẢN THỬ NGHIỆM – dữ liệu giả, không phải app thật</small></header>
 <main>
   <div id="canhBao" class="the an"></div>
+  <div id="theMoi" class="the an" style="border:2px solid var(--xanh)"></div>
 
   <div id="theMa" class="the an">
     <h2>Nhập mã thử nghiệm</h2>
@@ -114,7 +115,7 @@
     }).catch(function () {});
   }
 
-  $('chanTrang').textContent = 'Máy: ' + nenTang + (dungRieng ? ' · mở từ Màn hình chính' : ' · mở trong trình duyệt') + ' · trang v4';
+  $('chanTrang').textContent = 'Máy: ' + nenTang + (dungRieng ? ' · mở từ Màn hình chính' : ' · mở trong trình duyệt') + ' · trang v4.1';
 
   // ---- Các trường hợp KHÔNG nhận được thông báo: nói rõ cách xử lý ----
   if (trongApp) {
@@ -247,6 +248,21 @@
     }).catch(function (e) { $('dsSK').innerHTML = '<div class="mo">Không tải được: ' + e.message + '</div>'; });
   }
   $('nutTai').onclick = taiLichSu;
+  // Mở từ thông báo: hiện ngay nội dung thông báo đó ở ĐẦU trang (trước đây phải kéo xuống mục 4 mới thấy)
+  var moSK = tham.get('mo') || '';
+  function hienThongBaoVuaBam() {
+    if (!moSK) return;
+    api('lichSu', { id: dkId }).then(function (r) {
+      var e = (r.suKien || []).filter(function (x) { return x.maSuKien === moSK; })[0];
+      if (!e) return;
+      $('theMoi').innerHTML = '<h2>Thông báo anh/chị vừa bấm</h2><b>' + e.tieuDe + '</b><div>' + e.noiDung + '</div><div class="mo">' + e.luc + '</div>' +
+        (e.push && !e.push.nguoiThay ? '<button class="nho" id="nutThayMoi">Tôi đã thấy thông báo này</button>' : '<div class="mo">✓ Đã xác nhận thấy</div>');
+      hien('theMoi', true); window.scrollTo(0, 0);
+      var b = $('nutThayMoi'); if (b) b.onclick = function () { b.disabled = true; api('daThay', { maPush: e.push.maPush }).then(function () { b.outerHTML = '<div class="mo">✓ Đã ghi nhận</div>'; taiLichSu(); }); };
+    }).catch(function () {});
+  }
+  navigator.serviceWorker.addEventListener('message', function (ev) { if (ev.data && ev.data.mo) { moSK = ev.data.mo; hienThongBaoVuaBam(); taiLichSu(); } });
+  hienThongBaoVuaBam();
   document.addEventListener('visibilitychange', function () { if (!document.hidden) { taiLichSu(); capNhatQuyen(); } });
 
   // Mở app: nếu đã cho phép, đồng bộ lại đăng ký với máy chủ (iPhone đôi khi đổi đăng ký sau cập nhật).

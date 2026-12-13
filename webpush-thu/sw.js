@@ -1,6 +1,6 @@
 /* Service Worker – THỬ NGHIỆM Web Push "Yên tâm về con". Chạy nền trên điện thoại, kể cả khi app đã đóng. */
 importScripts('config.js');
-var PHIEN_BAN = 'sw-4.0';
+var PHIEN_BAN = 'sw-4.1';
 
 self.addEventListener('install', function () { self.skipWaiting(); });
 self.addEventListener('activate', function (e) { e.waitUntil(self.clients.claim()); });
@@ -22,7 +22,7 @@ self.addEventListener('push', function (event) {
     requireInteraction: !!(d && d.l && d.l.indexOf('quagio') === 0),
     icon: 'icon-192.png',
     badge: 'icon-192.png',
-    data: { p: d && d.p, r: d && d.r, url: self.registration.scope }
+    data: { p: d && d.p, r: d && d.r, i: d && d.i, url: self.registration.scope }
   };
   // iOS bắt buộc: mỗi lần nhận đẩy PHẢI hiển thị thông báo, nếu không Safari có thể thu hồi quyền.
   var p = self.registration.showNotification(tieuDe, tuyChon).then(function () {
@@ -37,8 +37,9 @@ self.addEventListener('notificationclick', function (event) {
   event.waitUntil(Promise.all([
     dt.p && dt.r ? guiVe({ lenh: 'bienNhan', p: dt.p, r: dt.r, su: 'bam' }) : null,
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (ds) {
-      for (var i = 0; i < ds.length; i++) if ('focus' in ds[i]) return ds[i].focus();
-      return self.clients.openWindow(dt.url || './');
+      // Mở app và đưa thẳng tới đúng thông báo vừa bấm (tô sáng ở đầu trang)
+      for (var i = 0; i < ds.length; i++) if ('focus' in ds[i]) { ds[i].postMessage({ mo: dt.i || '' }); return ds[i].focus(); }
+      return self.clients.openWindow((dt.url || './') + (dt.i ? '?mo=' + encodeURIComponent(dt.i) : ''));
     })
   ]));
 });
