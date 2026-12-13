@@ -28,7 +28,7 @@ var DOC_TOI_DA = 400;                  // chỉ đọc tối đa 400 dòng cuố
 var TTL_GIAY = { thu: 600, den: 3600, ve: 3600, quagio_den: 7200, quagio_ve: 7200, pilot: 1800 };
 var GUI_LAI_KHONG_BIEN_NHAN_PHUT = 3;   // cảnh báo quá giờ: 201 mà 3 phút chưa có biên nhận -> gửi lại ĐÚNG 1 lần (cùng tag)
 // PILOT (đo độ tin cậy): tắt mặc định. Bật bằng cách điền thời gian (giờ VN) rồi đẩy mã lên – máy chủ tự cập nhật.
-var PILOT = { batDau: '', ketThuc: '', moiPhut: 60, tuGio: 8, denGio: 21, dichDangKy: [] };
+var PILOT = { batDau: '2026-12-14T08:00', ketThuc: '2026-12-14T21:00', moiPhut: 60, tuGio: 8, denGio: 21, dichDangKy: ['DKF57BDE'] };   // chủ dự án duyệt trong chat 13/12 12:29: 1 ngày, chỉ iPhone DKF57BDE
 // CHỐT PHÊ DUYỆT (fail-closed): pilot CHỈ chạy khi Script Property PILOT_DUYET = 'DUYET|<batDau>|<ketThuc>|<id1,id2>' khớp ĐÚNG cấu hình trên.
 // Chỉ CHỦ DỰ ÁN tự tạo thuộc tính này trong Cài đặt dự án Apps Script. Mã nguồn / tự cập nhật KHÔNG BAO GIỜ ghi PILOT_DUYET.
 
