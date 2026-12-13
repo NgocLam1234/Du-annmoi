@@ -89,8 +89,44 @@ function doPost(e) {
   ghiNhatKy_('api:' + (req.lenh || '?'), Date.now() - bd, '', kq.ok ? '' : kq.loi);
   return ContentService.createTextOutput(JSON.stringify(kq)).setMimeType(ContentService.MimeType.JSON);
 }
-function doGet() {
+function doGet(e) {
+  if (e && e.parameter && e.parameter.xem === 'trangthai') return ContentService.createTextOutput(trangThai_()).setMimeType(ContentService.MimeType.TEXT);
   return ContentService.createTextOutput(JSON.stringify({ ok: true, dichVu: 'thu-nghiem-web-push', phienBan: 4 })).setMimeType(ContentService.MimeType.JSON);
+}
+
+/** TRANG TRẠNG THÁI CHỈ ĐỌC (chủ dự án đồng ý 13/12 tối): ?xem=trangthai. Không ghi gì, không lộ khóa/mã/endpoint.
+ *  Mục đích: chủ dự án mở 1 đường link trên điện thoại, chụp màn hình -> Claude đối chiếu, không cần máy tính. */
+function trangThai_() {
+  var pr = PropertiesService.getScriptProperties(), L = [], now = NOW_().getTime();
+  var fmt = function (t) { return t ? Utilities.formatDate(new Date(Number(t)), TZ, 'dd/MM/yyyy HH:mm') : '(chưa có)'; };
+  L.push('TRẠNG THÁI MÁY CHỦ THỬ – ' + fmt(now) + ' (giờ VN)');
+  L.push('Phiên bản mã đang chạy: ' + (pr.getProperty('MA_PHIEN_BAN') || '(chưa có)'));
+  try {
+    if (typeof goiApi_ !== 'function') throw new Error('không có CapNhat.gs');
+    goiApi_('GET', 'content', null).files.forEach(function (f) {
+      var ext = f.type === 'SERVER_JS' ? '.gs' : f.type === 'HTML' ? '.html' : '.json';
+      var b = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, f.source, Utilities.Charset.UTF_8)
+        .map(function (x) { return ('0' + (x & 255).toString(16)).slice(-2); }).join('');
+      L.push('SHA-256 ' + f.name + ext + ': ' + b.slice(0, 8) + '…' + b.slice(-4));
+    });
+  } catch (err) { L.push('SHA-256: không đọc được (' + String(err && err.message || err).slice(0, 80) + ')'); }
+  var tat = Number(pr.getProperty('TAT_LUC') || 0);
+  L.push('Tự tắt lúc (TAT_LUC): ' + fmt(tat) + (tat && tat < now ? ' – ĐÃ QUA' : ''));
+  L.push('Pilot: ' + (PILOT.batDau || '-') + ' → ' + (PILOT.ketThuc || '-') + ', mỗi ' + PILOT.moiPhut + ' phút, ' + PILOT.tuGio + 'h–' + PILOT.denGio + 'h, đích: ' + (PILOT.dichDangKy || []).join(','));
+  if (PILOT.batDau && PILOT.ketThuc) L.push('Pilot kết thúc trước mốc tự tắt: ' + (tat && gioVN_(PILOT.ketThuc) <= tat ? 'CÓ' : 'KHÔNG'));
+  var can = 'DUYET|' + PILOT.batDau + '|' + PILOT.ketThuc + '|' + (PILOT.dichDangKy || []).slice().sort().join(',');
+  var cd = pr.getProperty('PILOT_DUYET');
+  L.push('Chốt duyệt (PILOT_DUYET) = ' + (cd === null ? 'CHƯA CÓ' : cd === can ? 'CÓ – KHỚP' : 'CÓ – KHÔNG KHỚP'));
+  L.push('Chuỗi chốt cần tạo (chủ dự án tự tạo): ' + can);
+  L.push('Pilot được phép chạy ngay bây giờ: ' + (pilotDangChay_(NOW_()) ? 'CÓ' : 'KHÔNG'));
+  L.push('Bộ hẹn giờ: ' + (ScriptApp.getProjectTriggers().map(function (t) { return t.getHandlerFunction(); }).join(', ') || '(không có)'));
+  try {
+    var dk = rows_('dk'), id = (PILOT.dichDangKy || [])[0];
+    L.push('Máy đăng ký đang bật: ' + dk.filter(function (r) { return r.trangThai === 'HOAT_DONG'; }).length + '/' + dk.length);
+    if (id) { var m = dk.filter(function (r) { return r.id === id; })[0]; L.push('Máy pilot ' + id + ': ' + (m ? (m.trangThai || '?') + ', ' + (m.nenTang || '?') : 'KHÔNG THẤY')); }
+  } catch (err) { L.push('Đăng ký: không đọc được'); }
+  L.push('Trang này chỉ đọc, không gửi thông báo, không đổi gì.');
+  return L.join('\n');
 }
 
 function xuLyApi_(q) {
