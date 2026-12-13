@@ -31,6 +31,13 @@ function tuCapNhat(epKiem) {
     var ds = JSON.parse(r.getContentText()), pr = PropertiesService.getScriptProperties();
     kq.phienBanKho = ds.phienBan; kq.phienBanDangChay = pr.getProperty('MA_PHIEN_BAN') || '';
     if (epKiem === true) kq.kiemQuyen = goiApi_('GET', 'content', null).scriptId ? 'ĐẠT' : 'LỖI';
+    // QUAY LẠI (rollback): danh sách ghi "trienKhaiPhienBan": N -> chỉ trỏ web app về phiên bản N đã có (Apps Script giữ mọi phiên bản), không đổi mã.
+    var mtk0 = pr.getProperty('MA_TRIEN_KHAI');
+    if (ds.trienKhaiPhienBan && String(ds.trienKhaiPhienBan) !== (pr.getProperty('DA_QUAY_LAI') || '') && mtk0) {
+      goiApi_('PUT', 'deployments/' + mtk0, { deploymentConfig: { versionNumber: Number(ds.trienKhaiPhienBan), manifestFileName: 'appsscript', description: 'Quay lai phien ban ' + ds.trienKhaiPhienBan } });
+      pr.setProperty('DA_QUAY_LAI', String(ds.trienKhaiPhienBan));
+      kq.quayLai = Number(ds.trienKhaiPhienBan); return kq;
+    }
     if (String(ds.phienBan) === kq.phienBanDangChay) return kq;
 
     var tep = ds.tep.map(function (t) {

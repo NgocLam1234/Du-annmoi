@@ -1,6 +1,6 @@
 /* Service Worker – THỬ NGHIỆM Web Push "Yên tâm về con". Chạy nền trên điện thoại, kể cả khi app đã đóng. */
 importScripts('config.js');
-var PHIEN_BAN = 'sw-4.3';
+var PHIEN_BAN = 'sw-4.4';
 
 self.addEventListener('install', function () { self.skipWaiting(); });
 self.addEventListener('activate', function (e) { e.waitUntil(self.clients.claim()); });
@@ -23,7 +23,8 @@ self.addEventListener('push', function (event) {
     body: (d && d.b) || 'Có thông báo mới. Mở app để xem.',
     // tag = mã sự kiện: nếu máy chủ phải gửi lại cùng một sự kiện, thông báo mới THAY thông báo cũ, không hiện 2 lần
     tag: (d && d.i) || 'gdcm-chung',
-    renotify: !!(d && d.l && d.l.indexOf('quagio') === 0),
+    // lần GỬI LẠI (g=1) không đổ chuông lại nếu thông báo cũ còn trên máy
+    renotify: !!(d && d.l && d.l.indexOf('quagio') === 0 && !d.g),
     requireInteraction: !!(d && d.l && d.l.indexOf('quagio') === 0),
     icon: 'icon-192.png',
     badge: 'icon-192.png',

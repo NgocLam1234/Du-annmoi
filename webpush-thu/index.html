@@ -54,6 +54,7 @@
     <input id="tenMay" placeholder="Tên máy (ví dụ: iPhone anh Lam)">
     <button id="nutBat">Bật thông báo</button>
     <button id="nutThu" class="phu" disabled>Gửi 1 thông báo thử tới máy này</button>
+    <label class="mo" style="display:block;margin-top:8px"><input type="checkbox" id="chiTiet" style="width:auto"> Hiện chi tiết (tên bé, giờ) trên màn hình khóa. Mặc định TẮT để giữ riêng tư – chỉ hiện "Có cảnh báo, mở app để xem".</label>
     <div id="kqThu" class="mo"></div>
   </div>
 
@@ -118,7 +119,7 @@
     }).catch(function () {});
   }
 
-  $('chanTrang').textContent = 'Máy: ' + nenTang + (dungRieng ? ' · mở từ Màn hình chính' : ' · mở trong trình duyệt') + ' · trang v4.3';
+  $('chanTrang').textContent = 'Máy: ' + nenTang + (dungRieng ? ' · mở từ Màn hình chính' : ' · mở trong trình duyệt') + ' · trang v4.4';
 
   // ---- Các trường hợp KHÔNG nhận được thông báo: nói rõ cách xử lý ----
   if (trongApp) {
@@ -251,6 +252,12 @@
     }).catch(function (e) { $('dsSK').innerHTML = '<div class="mo">Không tải được: ' + e.message + '</div>'; });
   }
   $('nutTai').onclick = taiLichSu;
+  $('chiTiet').checked = luu.get('gdcm_chitiet') === '1';
+  $('chiTiet').onchange = function () {
+    var on = $('chiTiet').checked;
+    if (!dkId) { $('chiTiet').checked = false; return; }
+    api('caiDatMay', { id: dkId, hienChiTiet: on }).then(function (r) { if (r.ok) luu.set('gdcm_chitiet', on ? '1' : '0'); else $('chiTiet').checked = !on; });
+  };
   // Mở từ thông báo: hiện ngay nội dung thông báo đó ở ĐẦU trang (trước đây phải kéo xuống mục 4 mới thấy)
   var moSK = tham.get('mo') || '';
   function hienThongBaoVuaBam() {
