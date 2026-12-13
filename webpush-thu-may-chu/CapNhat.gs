@@ -40,6 +40,8 @@ function tuCapNhat(epKiem) {
     }
     if (String(ds.phienBan) === kq.phienBanDangChay) return kq;
 
+    var CHO_PHEP = ['appsscript.json', 'CapNhat.gs', 'Code.gs', 'WebPush.gs', 'KhoaVapid.html'];
+    ds.tep.forEach(function (t) { if (CHO_PHEP.indexOf(t.tep) < 0) throw new Error('Tệp không nằm trong danh sách cho phép: ' + t.tep); });
     var tep = ds.tep.map(function (t) {
       var x = UrlFetchApp.fetch(NGUON_MA + t.tep + '?v=' + encodeURIComponent(ds.phienBan), { muteHttpExceptions: true });
       if (x.getResponseCode() !== 200) throw new Error('Không tải được ' + t.tep);

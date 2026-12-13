@@ -119,7 +119,7 @@
     }).catch(function () {});
   }
 
-  $('chanTrang').textContent = 'Máy: ' + nenTang + (dungRieng ? ' · mở từ Màn hình chính' : ' · mở trong trình duyệt') + ' · trang v4.4';
+  $('chanTrang').textContent = 'Máy: ' + nenTang + (dungRieng ? ' · mở từ Màn hình chính' : ' · mở trong trình duyệt') + ' · trang v4.5';
 
   // ---- Các trường hợp KHÔNG nhận được thông báo: nói rõ cách xử lý ----
   if (trongApp) {
@@ -148,6 +148,8 @@
   $('tenMay').value = luu.get('gdcm_tenmay') || (laIOS ? 'iPhone' : laAndroid ? 'Android' : 'Máy tính');
 
   var dangKySW = navigator.serviceWorker.register('sw.js', { scope: './' });
+  // mở app: nhờ Service Worker gửi nốt biên nhận còn tồn (nếu lần trước mất mạng)
+  navigator.serviceWorker.ready.then(function (r) { if (r.active) r.active.postMessage({ lenh: 'guiBienNhanCho' }); }).catch(function () {});
 
   function capNhatQuyen() {
     var q = Notification.permission;

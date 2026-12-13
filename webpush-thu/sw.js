@@ -1,6 +1,6 @@
 /* Service Worker – THỬ NGHIỆM Web Push "Yên tâm về con". Chạy nền trên điện thoại, kể cả khi app đã đóng. */
 importScripts('config.js');
-var PHIEN_BAN = 'sw-4.4';
+var PHIEN_BAN = 'sw-4.5';
 
 self.addEventListener('install', function () { self.skipWaiting(); });
 self.addEventListener('activate', function (e) { e.waitUntil(self.clients.claim()); });
@@ -10,10 +10,31 @@ self.addEventListener('fetch', function (e) {
   e.respondWith(fetch(e.request, { cache: 'no-store' }).catch(function () { return fetch(e.request); }));
 });
 
+// Biên nhận: gửi SAU khi đã gọi hiển thị (không bao giờ làm chậm thông báo). Gửi lỗi -> cất vào bộ nhớ đệm,
+// gửi lại ở lần đẩy sau / khi mở app. Biên nhận mang giờ GỐC của điện thoại (lucMay).
+var KHO_BN = 'gdcm-bien-nhan';
 function guiVe(obj) {
-  // POST text/plain (không preflight). Lỗi mạng không được làm hỏng việc hiển thị thông báo.
-  return fetch(self.API_URL, { method: 'POST', body: JSON.stringify(obj) }).catch(function () {});
+  var key = 'bn-' + (obj.p || '') + '-' + (obj.su || '');
+  return fetch(self.API_URL, { method: 'POST', body: JSON.stringify(obj) }).then(function (r) {
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+  }).catch(function () {
+    if (!obj.p) return;
+    return caches.open(KHO_BN).then(function (c) { return c.put(key, new Response(JSON.stringify(obj))); }).catch(function () {});
+  });
 }
+function guiBienNhanCho() {
+  return caches.open(KHO_BN).then(function (c) {
+    return c.keys().then(function (ks) {
+      return Promise.all(ks.slice(0, 20).map(function (k) {
+        return c.match(k).then(function (r) { return r.json(); }).then(function (obj) {
+          obj.guiMuon = 1;
+          return fetch(self.API_URL, { method: 'POST', body: JSON.stringify(obj) }).then(function (r) { if (r.ok) return c.delete(k); });
+        }).catch(function () {});
+      }));
+    });
+  }).catch(function () {});
+}
+self.addEventListener('message', function (e) { if (e.data && e.data.lenh === 'guiBienNhanCho') e.waitUntil(guiBienNhanCho()); });
 
 self.addEventListener('push', function (event) {
   var d = null;
@@ -32,7 +53,11 @@ self.addEventListener('push', function (event) {
   };
   // iOS bắt buộc: mỗi lần nhận đẩy PHẢI hiển thị thông báo, nếu không Safari có thể thu hồi quyền.
   var p = self.registration.showNotification(tieuDe, tuyChon).then(function () {
-    if (d && d.p && d.r) return guiVe({ lenh: 'bienNhan', p: d.p, r: d.r, su: 'hien', sw: PHIEN_BAN });
+    var lucMay = Date.now();
+    return Promise.all([
+      d && d.p && d.r ? guiVe({ lenh: 'bienNhan', p: d.p, r: d.r, su: 'hien', sw: PHIEN_BAN, lucMay: lucMay }) : null,
+      guiBienNhanCho()
+    ]);
   });
   event.waitUntil(p);
 });
@@ -41,7 +66,7 @@ self.addEventListener('notificationclick', function (event) {
   var dt = event.notification.data || {};
   event.notification.close();
   event.waitUntil(Promise.all([
-    dt.p && dt.r ? guiVe({ lenh: 'bienNhan', p: dt.p, r: dt.r, su: 'bam' }) : null,
+    dt.p && dt.r ? guiVe({ lenh: 'bienNhan', p: dt.p, r: dt.r, su: 'bam', lucMay: Date.now() }) : null,
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (ds) {
       // Mở app và đưa thẳng tới đúng thông báo vừa bấm (tô sáng ở đầu trang)
       for (var i = 0; i < ds.length; i++) if ('focus' in ds[i]) { ds[i].postMessage({ mo: dt.i || '' }); return ds[i].focus(); }

@@ -28,13 +28,15 @@ var DOC_TOI_DA = 400;                  // chỉ đọc tối đa 400 dòng cuố
 var TTL_GIAY = { thu: 600, den: 3600, ve: 3600, quagio_den: 7200, quagio_ve: 7200, pilot: 1800 };
 var GUI_LAI_KHONG_BIEN_NHAN_PHUT = 3;   // cảnh báo quá giờ: 201 mà 3 phút chưa có biên nhận -> gửi lại ĐÚNG 1 lần (cùng tag)
 // PILOT (đo độ tin cậy): tắt mặc định. Bật bằng cách điền thời gian (giờ VN) rồi đẩy mã lên – máy chủ tự cập nhật.
-var PILOT = { batDau: '', ketThuc: '', moiPhut: 60, tuGio: 8, denGio: 21 };
+var PILOT = { batDau: '', ketThuc: '', moiPhut: 60, tuGio: 8, denGio: 21, dichDangKy: [] };
+// CHỐT PHÊ DUYỆT (fail-closed): pilot CHỈ chạy khi Script Property PILOT_DUYET = 'DUYET|<batDau>|<ketThuc>|<id1,id2>' khớp ĐÚNG cấu hình trên.
+// Chỉ CHỦ DỰ ÁN tự tạo thuộc tính này trong Cài đặt dự án Apps Script. Mã nguồn / tự cập nhật KHÔNG BAO GIỜ ghi PILOT_DUYET.
 
 var T = {
   con: ['P_Con', ['ma', 'ten', 'hanDen', 'hanVe']],
   sk:  ['P_SuKien', ['maSuKien', 'ngay', 'ma', 'loai', 'luc', 'muonPhut', 'maLanBam', 'tieuDe', 'noiDung']],
   dk:  ['P_DangKy', ['id', 'endpoint', 'p256dh', 'auth', 'tenMay', 'nenTang', 'trangThai', 'taoLuc', 'capNhat', 'trinhDuyet', 'caiDatId', 'hienChiTiet']],
-  pu:  ['P_Push', ['maPush', 'maSuKien', 'dangKyId', 'trangThai', 'soLan', 'thuLaiLuc', 'maHTTP', 'lyDo', 'chapNhanLuc', 'swNhanLuc', 'bamLuc', 'nguoiThayLuc', 'taoLuc', 'capNhat', 'lanGuiCuoiLuc', 'msGui', 'guiLaiBN']],
+  pu:  ['P_Push', ['maPush', 'maSuKien', 'dangKyId', 'trangThai', 'soLan', 'thuLaiLuc', 'maHTTP', 'lyDo', 'chapNhanLuc', 'swNhanLuc', 'bamLuc', 'nguoiThayLuc', 'taoLuc', 'capNhat', 'lanGuiCuoiLuc', 'msGui', 'guiLaiBN', 'swLucMay']],
   nk:  ['P_NhatKy', ['luc', 'nguon', 'thoiGian_ms', 'chiTiet', 'loi']]
 };
 var P = {}; T.pu[1].forEach(function (c, i) { P[c] = i; });
@@ -229,7 +231,11 @@ function bienNhan_(q) {
   var maPush = String(q.p || '');
   if (!maPush || String(q.r || '') !== maBienNhan_(maPush)) return { ok: false, loi: 'Biên nhận không hợp lệ' };
   return capNhatPush_(maPush, function (s, row, r) {
-    if (q.su === 'hien' && !r[P.swNhanLuc]) s.getRange(row, P.swNhanLuc + 1).setValue(NOW_());
+    if (q.su === 'hien' && !r[P.swNhanLuc]) {
+      s.getRange(row, P.swNhanLuc + 1).setValue(NOW_());            // giờ máy chủ NHẬN biên nhận
+      var lm = Number(q.lucMay);                                      // giờ điện thoại GỌI hiển thị (biên nhận gửi muộn vẫn giữ giờ gốc)
+      if (lm > 0 && Math.abs(lm - NOW_().getTime()) < 7 * 86400000) { damBaoTieuDe_('pu'); s.getRange(row, P.swLucMay + 1).setValue(new Date(lm)); }
+    }
     if (q.su === 'bam' && !r[P.bamLuc]) s.getRange(row, P.bamLuc + 1).setValue(NOW_());
     // Biên nhận có thể đến TRƯỚC khi máy chủ kịp ghi "đã chấp nhận" (lệnh gửi đang chạy) – không đổi trạng thái gửi ở đây.
     return { ok: true };
@@ -372,7 +378,7 @@ function boSungThieu_() {
     var may = rows_('dk').filter(function (d) { return d.trangThai === 'HOAT_DONG'; });
     var co = {}; docCuoi_('pu').forEach(function (r) { co[r.maPush] = 1; });
     docCuoi_('sk').forEach(function (e) {
-      if (e.loai === 'thu' || e.ngay < homQua) return;
+      if (e.loai === 'thu' || e.loai === 'pilot' || e.ngay < homQua) return;
       var thieu = may.filter(function (d) { return !co[e.maSuKien + '#' + d.id] && new Date(d.taoLuc).getTime() <= new Date(e.luc).getTime(); });
       if (thieu.length) n += xepHangPush_(e, thieu.map(function (d) { return d.id; }));
     });
@@ -425,8 +431,13 @@ function guiLaiKhongBienNhan_() {
 }
 
 /* ============================ PILOT ĐO ĐỘ TIN CẬY ============================ */
+function pilotDuocDuyet_() {
+  if (!PILOT.batDau || !PILOT.ketThuc || !PILOT.dichDangKy || !PILOT.dichDangKy.length) return false;
+  var can = 'DUYET|' + PILOT.batDau + '|' + PILOT.ketThuc + '|' + PILOT.dichDangKy.slice().sort().join(',');
+  return (PropertiesService.getScriptProperties().getProperty('PILOT_DUYET') || '') === can;
+}
 function pilotDangChay_(now) {
-  if (!PILOT.batDau || !PILOT.ketThuc) return false;
+  if (!pilotDuocDuyet_()) return false;
   var t = now.getTime(); return t >= gioVN_(PILOT.batDau) && t <= gioVN_(PILOT.ketThuc);
 }
 function gioVN_(s) { var m = String(s).match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4] - 7, +m[5]) : NaN; }
@@ -443,7 +454,7 @@ function taoLuotPilot_() {
     if (docCuoi_('sk').some(function (e) { return e.maSuKien === maSK; })) return 0;
     var ev = { maSuKien: maSK, loai: 'pilot', tieuDe: 'Pilot ' + maSK, noiDung: 'Lượt kiểm tra định kỳ ' + hm_(now) };
     sh_('sk').appendRow([maSK, "'" + day_(now), '-', 'pilot', now, '', '', ev.tieuDe, ev.noiDung]);
-    xepHangPush_(ev);
+    xepHangPush_(ev, PILOT.dichDangKy.slice());      // CHỈ máy trong danh sách đích đã duyệt
     return 1;
   });
 }
