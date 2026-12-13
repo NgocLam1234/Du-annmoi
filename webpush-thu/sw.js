@@ -1,9 +1,14 @@
 /* Service Worker – THỬ NGHIỆM Web Push "Yên tâm về con". Chạy nền trên điện thoại, kể cả khi app đã đóng. */
 importScripts('config.js');
-var PHIEN_BAN = 'sw-4.1';
+var PHIEN_BAN = 'sw-4.2';
 
 self.addEventListener('install', function () { self.skipWaiting(); });
 self.addEventListener('activate', function (e) { e.waitUntil(self.clients.claim()); });
+// Mở app luôn lấy trang MỚI NHẤT (không dùng bản cũ trong bộ nhớ đệm của iPhone)
+self.addEventListener('fetch', function (e) {
+  if (e.request.mode !== 'navigate') return;
+  e.respondWith(fetch(e.request, { cache: 'no-store' }).catch(function () { return fetch(e.request); }));
+});
 
 function guiVe(obj) {
   // POST text/plain (không preflight). Lỗi mạng không được làm hỏng việc hiển thị thông báo.
