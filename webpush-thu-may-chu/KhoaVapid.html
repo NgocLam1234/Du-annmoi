@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html><head><base target="_top"><meta charset="utf-8">
+<style>body{font-family:Arial,sans-serif;font-size:14px;margin:12px;color:#13233a}button{font-size:15px;padding:10px 14px;border:0;border-radius:8px;background:#13233a;color:#fff}
+.m{color:#555;font-size:13px}#kq{margin-top:12px;white-space:pre-wrap;font-family:monospace;font-size:12px}</style></head>
+<body>
+<p><b>Tạo khóa VAPID thử nghiệm</b></p>
+<p class="m">Khóa được tạo NGAY TRONG trình duyệt này bằng WebCrypto (nguồn ngẫu nhiên của hệ điều hành) và gửi thẳng vào Script Properties.
+Khóa riêng không hiện ra, không ghi nhật ký. Chỉ khóa công khai và vân tay được hiển thị.</p>
+<label class="m"><input type="checkbox" id="gd"> Ghi đè khóa cũ (nếu đã có)</label><br><br>
+<button id="b">Tạo và lưu khóa</button>
+<div id="kq"></div>
+<script>
+const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+document.getElementById('b').onclick = async () => {
+  const out = document.getElementById('kq'); out.textContent = 'Đang tạo...';
+  try {
+    if (!window.crypto || !crypto.subtle) throw new Error('Trình duyệt không có WebCrypto');
+    const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+    const jwk = await crypto.subtle.exportKey('jwk', kp.privateKey);
+    const mau = 'kiem-tra-' + Date.now();
+    const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, kp.privateKey, new TextEncoder().encode(mau));
+    google.script.run.withSuccessHandler(r => {
+      out.textContent = r.ok ? 'ĐÃ LƯU ✓\nKhóa công khai:\n' + r.publicKey + '\nVân tay: ' + r.vanTay : 'KHÔNG LƯU: ' + r.loi;
+    }).withFailureHandler(e => { out.textContent = 'LỖI: ' + e.message; })
+      .luuKhoaVapid({ kty: jwk.kty, crv: jwk.crv, x: jwk.x, y: jwk.y, d: jwk.d }, mau, b64u(sig), document.getElementById('gd').checked);
+  } catch (e) { out.textContent = 'LỖI: ' + e.message; }
+};
+</script>
+</body></html>

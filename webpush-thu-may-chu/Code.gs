@@ -1,0 +1,480 @@
+/**
+ * THỬ NGHIỆM WEB PUSH v4 – "Yên tâm về con"  (dữ liệu GIẢ, project RIÊNG "THU NGHIEM canh bao", KHÔNG phải app thật 2911n)
+ * Tài khoản: giadinhcuaminh.app@gmail.com. Gắn với Google Sheets "THU NGHIEM - Canh bao qua gio" (các trang mới tiền tố P_).
+ *
+ * KHÔNG CÒN EMAIL (theo quyết định 13/12): không MailApp, không Gmail API, không đối soát hộp thư.
+ * Kênh duy nhất: Web Push (RFC 8030/8291/8292) – mã hóa & VAPID dùng WebPush.gs đã kiểm thử (giữ nguyên, không viết lại).
+ *
+ * Ba mức xác nhận cho MỖI thông báo (trang P_Push), không lẫn với nhau:
+ *   chapNhanLuc  – máy chủ đẩy (Apple/Google) trả 201: ĐÃ NHẬN để chuyển, CHƯA phải điện thoại đã nhận
+ *   swNhanLuc    – Service Worker trên điện thoại đã nhận và đã gọi hiển thị (biên nhận do chính điện thoại gửi về)
+ *   nguoiThayLuc – NGƯỜI cầm máy bấm "Tôi đã thấy" trong app (chỉ người mới xác nhận được thông báo hiện lên màn hình)
+ *   bamLuc       – người dùng bấm vào thông báo
+ *
+ * Trạng thái mỗi dòng P_Push: CHO_GUI → DANG_GUI → DA_CHAP_NHAN | THU_LAI | HET_HAN_DANG_KY | THAT_BAI
+ * Chống trùng: mã thông báo = mãSựKiện#mãĐăngKý (mỗi máy chỉ 1 dòng cho 1 sự kiện). Nếu buộc phải gửi lại
+ * (không biết lần trước đã đi chưa), điện thoại dùng "tag" = mã sự kiện nên thông báo mới THAY thông báo cũ, không hiện 2 lần.
+ * Nội dung đẩy: mã hóa đầu-cuối (aes128gcm) – Apple/Google không đọc được. Chỉ gồm: tên gọi của con, loại sự kiện, giờ.
+ * Không vị trí, không trường học, không ảnh.
+ */
+
+var TZ = 'Asia/Ho_Chi_Minh';
+var PHUT_KIEM_TRA = 5;                 // bộ hẹn giờ quá giờ: 5 phút (1 phút vượt hạn mức 90 phút/ngày – đo ở giai đoạn A)
+var TU_TAT_SAU_GIO = 72;
+var TOI_DA_LAN = 5;                    // 1 lần đầu + 4 lần thử lại
+var CHO_THU_LAI_GIAY = [60, 120, 300, 600];
+var KET_DANG_GUI_GIAY = 180;           // DANG_GUI quá 3 phút (bị ngắt giữa chừng) -> gửi lại; điện thoại tự gộp theo tag
+var DOC_TOI_DA = 400;                  // chỉ đọc tối đa 400 dòng cuối của các trang sự kiện / push (không quét cả bảng)
+var TTL_GIAY = { thu: 600, den: 3600, ve: 3600, quagio_den: 7200, quagio_ve: 7200 };
+
+var T = {
+  con: ['P_Con', ['ma', 'ten', 'hanDen', 'hanVe']],
+  sk:  ['P_SuKien', ['maSuKien', 'ngay', 'ma', 'loai', 'luc', 'muonPhut', 'maLanBam', 'tieuDe', 'noiDung']],
+  dk:  ['P_DangKy', ['id', 'endpoint', 'p256dh', 'auth', 'tenMay', 'nenTang', 'trangThai', 'taoLuc', 'capNhat', 'trinhDuyet', 'caiDatId']],
+  pu:  ['P_Push', ['maPush', 'maSuKien', 'dangKyId', 'trangThai', 'soLan', 'thuLaiLuc', 'maHTTP', 'lyDo', 'chapNhanLuc', 'swNhanLuc', 'bamLuc', 'nguoiThayLuc', 'taoLuc', 'capNhat', 'lanGuiCuoiLuc', 'msGui']],
+  nk:  ['P_NhatKy', ['luc', 'nguon', 'thoiGian_ms', 'chiTiet', 'loi']]
+};
+var P = {}; T.pu[1].forEach(function (c, i) { P[c] = i; });
+var D = {}; T.dk[1].forEach(function (c, i) { D[c] = i; });
+var TEN_LOAI = { den: 'đã đến trường', ve: 'đã về nhà' };
+function NOW_() { return new Date(); }
+
+/* ============================ CÀI ĐẶT / DỪNG ============================ */
+/** Chạy 1 lần. Tạo trang P_*, 2 con thử, mã khóa thử nghiệm, bộ hẹn giờ 5 phút. TẮT bộ hẹn giờ email cũ. */
+function caiDat() {
+  SpreadsheetApp.getActive().setSpreadsheetTimeZone(TZ);
+  Object.keys(T).forEach(sh_);
+  if (sh_('con').getLastRow() < 2) {
+    // Hạn mặc định: chỉ Bé Thử A về nhà 20:00 (mỗi tối tự kiểm tra quá giờ, không cần ai thao tác). Để trống = không kiểm tra.
+    sh_('con').appendRow(['A', 'Bé Thử A', '', "'20:00"]);
+    sh_('con').appendRow(['B', 'Bé Thử B', '', '']);
+  }
+  var pr = PropertiesService.getScriptProperties();
+  if (!pr.getProperty('KHOA_THU')) pr.setProperty('KHOA_THU', taoMa_(12));
+  if (!pr.getProperty('BI_MAT_BIEN_NHAN')) pr.setProperty('BI_MAT_BIEN_NHAN', taoMa_(32));
+  var tat = 0;
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    var f = t.getHandlerFunction();
+    if (f === 'kiemTraQuaGio' || f === 'kiemTraPush') { ScriptApp.deleteTrigger(t); if (f === 'kiemTraQuaGio') tat++; }
+  });
+  ScriptApp.newTrigger('kiemTraPush').timeBased().everyMinutes(PHUT_KIEM_TRA).create();
+  pr.setProperty('TAT_LUC', String(NOW_().getTime() + TU_TAT_SAU_GIO * 3600000));
+  var coKhoa = !!pr.getProperty('VAPID_PRIVATE');
+  Logger.log('Đã cài v4 (Web Push). Hẹn giờ ' + PHUT_KIEM_TRA + ' phút, tự tắt sau ' + TU_TAT_SAU_GIO + ' giờ. ' +
+    'Đã tắt ' + tat + ' bộ hẹn giờ email cũ. Khóa VAPID: ' + (coKhoa ? 'CÓ' : 'CHƯA – chạy moTaoKhoaVapid'));
+}
+function dungThuNghiem() {
+  var n = 0;   // chỉ tắt bộ hẹn giờ thử nghiệm; GIỮ bộ hẹn giờ tự cập nhật mã (tuCapNhat)
+  ScriptApp.getProjectTriggers().forEach(function (t) { var f = t.getHandlerFunction(); if (f === 'kiemTraPush' || f === 'kiemTraQuaGio') { ScriptApp.deleteTrigger(t); n++; } });
+  Logger.log('Đã tắt ' + n + ' bộ hẹn giờ.');
+}
+/** Chỉ cho chủ project xem: đường dẫn mời (có mã khóa thử nghiệm). Không ghi vào bảng tính. */
+function xemMaKhoaThu() { Logger.log('KHOA_THU=' + PropertiesService.getScriptProperties().getProperty('KHOA_THU')); }
+
+/* ============================ API WEB (trang tĩnh gọi vào) ============================ */
+/** Trang web gửi POST text/plain chứa JSON (không cần preflight CORS). */
+function doPost(e) {
+  var bd = Date.now(), req = {}, kq;
+  try {
+    req = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    kq = xuLyApi_(req);
+  } catch (err) {
+    kq = { ok: false, loi: String(err && err.message || err) };
+  }
+  ghiNhatKy_('api:' + (req.lenh || '?'), Date.now() - bd, '', kq.ok ? '' : kq.loi);
+  return ContentService.createTextOutput(JSON.stringify(kq)).setMimeType(ContentService.MimeType.JSON);
+}
+function doGet() {
+  return ContentService.createTextOutput(JSON.stringify({ ok: true, dichVu: 'thu-nghiem-web-push', phienBan: 4 })).setMimeType(ContentService.MimeType.JSON);
+}
+
+function xuLyApi_(q) {
+  var pr = PropertiesService.getScriptProperties();
+  if (q.lenh === 'bienNhan') return bienNhan_(q);                 // từ Service Worker: xác thực bằng mã biên nhận riêng từng thông báo
+  if (!q.k || q.k !== pr.getProperty('KHOA_THU')) return { ok: false, loi: 'Sai mã thử nghiệm' };
+  switch (q.lenh) {
+    case 'khoaCongKhai': var pub = layKhoaCongKhaiVapid(); return pub ? { ok: true, khoa: pub } : { ok: false, loi: 'Máy chủ chưa có khóa VAPID' };
+    case 'dangKy': return dangKy_(q);
+    case 'huyDangKy': return huyDangKy_(q);
+    case 'guiThu': return guiThu_(q);
+    case 'xacNhan': return xacNhanApi_(q);
+    case 'datHanThu': return datHanThu_(q);
+    case 'lichSu': return lichSu_(q);
+    case 'daThay': return daThay_(q);
+    case 'danhSachCon': return { ok: true, con: rows_('con').map(function (c) { return { ma: c.ma, ten: c.ten, hanDen: c.hanDen, hanVe: c.hanVe }; }) };
+  }
+  return { ok: false, loi: 'Lệnh không hợp lệ' };
+}
+
+/** Lưu đăng ký nhận thông báo của 1 máy. Cùng endpoint thì cập nhật, không tạo dòng mới. */
+function dangKy_(q) {
+  var sub = q.sub || {}, ep = String(sub.endpoint || ''), k = sub.keys || {};
+  if (!/^https:\/\/[^\/]+\//.test(ep) || !k.p256dh || !k.auth) return { ok: false, loi: 'Đăng ký không hợp lệ' };
+  if (!/(^https:\/\/web\.push\.apple\.com\/|^https:\/\/fcm\.googleapis\.com\/|^https:\/\/updates\.push\.services\.mozilla\.com\/|\.notify\.windows\.com\/)/.test(ep))
+    return { ok: false, loi: 'Máy chủ đẩy lạ, không nhận' };
+  WP._t.parsePub(WP._t.b64uDec(k.p256dh));        // kiểm khóa thiết bị là điểm hợp lệ trên P-256 (lỗi -> từ chối)
+  // Định danh CÀI ĐẶT: chuỗi ngẫu nhiên do app tự tạo lúc cài, chỉ để biết "đăng ký mới này thay đăng ký cũ của CÙNG cài đặt".
+  // Không chứa thông tin máy/người. Không có -> giữ cách cũ (không gộp gì).
+  var cd = /^[A-Za-z0-9-]{16,64}$/.test(String(q.caiDatId || '')) ? String(q.caiDatId) : '';
+  return khoa_(function () {
+    var s = sh_('dk'), now = NOW_();
+    if (String(s.getRange(1, D.caiDatId + 1).getValue()) !== 'caiDatId') s.getRange(1, D.caiDatId + 1).setValue('caiDatId');
+    var v = s.getDataRange().getValues(), id = '', moi = false;
+    for (var i = 1; i < v.length; i++) if (String(v[i][D.endpoint]) === ep) {
+      s.getRange(i + 1, D.p256dh + 1, 1, 2).setValues([[k.p256dh, k.auth]]);
+      s.getRange(i + 1, D.tenMay + 1, 1, 2).setValues([[String(q.tenMay || '').slice(0, 40), String(q.nenTang || '').slice(0, 20)]]);
+      if (cd) s.getRange(i + 1, D.caiDatId + 1).setValue(cd);
+      s.getRange(i + 1, D.capNhat + 1).setValue(now);
+      s.getRange(i + 1, D.trangThai + 1).setValue('HOAT_DONG');
+      id = String(v[i][D.id]); break;
+    }
+    if (!id) {
+      id = 'DK' + taoMa_(6); moi = true;
+      s.appendRow([id, ep, k.p256dh, k.auth, String(q.tenMay || '').slice(0, 40), String(q.nenTang || '').slice(0, 20), 'HOAT_DONG', now, now, String(q.ua || '').slice(0, 120), cd]);
+    }
+    // Chỉ SAU KHI đăng ký mới đã ghi xong: đăng ký cũ của CÙNG cài đặt -> THAY_THE (không gửi nữa, tránh hiện trùng)
+    var thay = 0;
+    if (cd) {
+      v = s.getDataRange().getValues();
+      for (var j = 1; j < v.length; j++)
+        if (String(v[j][D.caiDatId]) === cd && String(v[j][D.endpoint]) !== ep && String(v[j][D.trangThai]) === 'HOAT_DONG') {
+          s.getRange(j + 1, D.capNhat + 1).setValue(now); s.getRange(j + 1, D.trangThai + 1).setValue('THAY_THE'); thay++;
+        }
+    }
+    return { ok: true, id: id, moi: moi, thayThe: thay };
+  });
+}
+function huyDangKy_(q) {
+  return khoa_(function () {
+    var s = sh_('dk'), v = s.getDataRange().getValues();
+    for (var i = 1; i < v.length; i++) if (String(v[i][D.id]) === String(q.id)) { s.getRange(i + 1, D.trangThai + 1).setValue('DA_HUY'); return { ok: true }; }
+    return { ok: false, loi: 'Không thấy đăng ký' };
+  });
+}
+
+/** Gửi 1 thông báo thử tới đúng 1 máy (kiểm tra cài đặt). */
+function guiThu_(q) {
+  var now = NOW_(), ma = 'TH-' + Utilities.formatDate(now, TZ, 'yyyyMMdd-HHmmss') + '-' + taoMa_(3);
+  var ev = { maSuKien: ma, loai: 'thu', tieuDe: 'Thông báo thử', noiDung: 'Nếu anh/chị thấy dòng này trên màn hình, thông báo đã hoạt động (' + hm_(now) + ').' };
+  khoa_(function () {
+    sh_('sk').appendRow([ma, "'" + day_(now), '-', 'thu', now, '', '', ev.tieuDe, ev.noiDung]);
+    xepHangPush_(ev, q.id ? [String(q.id)] : null);
+  });
+  var kq = guiNgay_(ma);
+  return { ok: true, maSuKien: ma, ketQua: kq };
+}
+
+/** Con bấm "Đã đến trường" / "Đã về nhà". maLanBam do máy tạo: gửi lại cùng lần bấm (mất mạng) không tạo thêm sự kiện. */
+function xacNhanApi_(q) {
+  var loai = String(q.loai), ma = String(q.ma || '');
+  if (!TEN_LOAI[loai]) return { ok: false, loi: 'Loại không hợp lệ' };
+  var con = rows_('con').filter(function (c) { return c.ma === ma; })[0];
+  if (!con) return { ok: false, loi: 'Không có con mã ' + ma };
+  var now = NOW_(), ngay = day_(now), maSK = 'XN-' + ngay + '-' + ma + '-' + loai + '-L' + luot_(ma);
+  var r = khoa_(function () {
+    var cu = docCuoi_('sk').filter(function (x) { return x.maSuKien === maSK; })[0];
+    if (cu) return { trungLap: true, gio: hm_(cu.luc) };
+    var han = loai === 've' ? con.hanVe : con.hanDen, muon = '';
+    if (han) { var d = Math.round((now.getTime() - hanLuc_(ngay, han)) / 60000); muon = d > 0 ? d : 0; }
+    var ev = { maSuKien: maSK, loai: loai, tieuDe: con.ten + ' ' + TEN_LOAI[loai],
+               noiDung: con.ten + ' ' + TEN_LOAI[loai] + ' lúc ' + hm_(now) + (muon ? ' (muộn ' + muon + ' phút so với ' + han + ')' : '') + '.' };
+    sh_('sk').appendRow([maSK, "'" + ngay, ma, loai, now, muon, String(q.maLanBam || '').slice(0, 40), ev.tieuDe, ev.noiDung]);
+    xepHangPush_(ev);
+    return { trungLap: false, gio: hm_(now) };
+  });
+  if (r.trungLap) return { ok: true, trungLap: true, gio: r.gio, maSuKien: maSK };
+  return { ok: true, trungLap: false, gio: r.gio, maSuKien: maSK, ketQua: guiNgay_(maSK) };
+}
+
+/** CHỈ ĐỂ THỬ: đặt hạn của 1 con = bây giờ + N phút, xóa trạng thái hôm nay (tăng lượt) để thử lại quá giờ. */
+function datHanThu_(q) {
+  var ma = String(q.ma || ''), loai = q.loai === 'den' ? 'den' : 've', n = Math.round(Number(q.phut));
+  if (!(n >= 1 && n <= 180)) return { ok: false, loi: 'Số phút 1–180' };
+  return khoa_(function () {
+    var s = sh_('con'), v = s.getDataRange().getValues();
+    for (var i = 1; i < v.length; i++) if (String(v[i][0]) === ma) {
+      var hm = hm_(new Date(NOW_().getTime() + n * 60000));
+      s.getRange(i + 1, loai === 'den' ? 3 : 4).setValue("'" + hm);
+      var pr = PropertiesService.getScriptProperties(); pr.setProperty('LUOT_' + ma, String(Number(luot_(ma)) + 1));
+      return { ok: true, han: hm, luot: luot_(ma), ghiChu: 'Máy chủ kiểm tra mỗi ' + PHUT_KIEM_TRA + ' phút: cảnh báo đến trong khoảng ' + n + '–' + (n + PHUT_KIEM_TRA + 1) + ' phút.' };
+    }
+    return { ok: false, loi: 'Không có con mã ' + ma };
+  });
+}
+
+/** Lịch sử 30 sự kiện gần nhất + trạng thái gửi tới máy đang hỏi. */
+function lichSu_(q) {
+  var sk = docCuoi_('sk', 60).slice(-30).reverse(), pu = docCuoi_('pu'), theoSK = {};
+  pu.forEach(function (r) { if (!q.id || r.dangKyId === String(q.id)) theoSK[r.maSuKien] = r; });
+  return { ok: true, suKien: sk.map(function (e) {
+    var p = theoSK[e.maSuKien] || {};
+    return { maSuKien: e.maSuKien, loai: e.loai, luc: fmt_(e.luc), tieuDe: e.tieuDe, noiDung: e.noiDung,
+             push: p.maPush ? { maPush: p.maPush, trangThai: p.trangThai, soLan: p.soLan, chapNhan: fmtOr_(p.chapNhanLuc), swNhan: fmtOr_(p.swNhanLuc),
+                                bam: fmtOr_(p.bamLuc), nguoiThay: fmtOr_(p.nguoiThayLuc), lyDo: p.lyDo } : null };
+  }) };
+}
+/** Người cầm máy xác nhận: "Tôi đã thấy thông báo này trên màn hình". */
+function daThay_(q) {
+  return capNhatPush_(String(q.maPush || ''), function (s, row, r) {
+    if (!r[P.nguoiThayLuc]) s.getRange(row, P.nguoiThayLuc + 1).setValue(NOW_());
+    return { ok: true };
+  });
+}
+/** Biên nhận từ Service Worker. q.r = HMAC(bí mật, maPush) do máy chủ cấp trong nội dung đã mã hóa. */
+function bienNhan_(q) {
+  var maPush = String(q.p || '');
+  if (!maPush || String(q.r || '') !== maBienNhan_(maPush)) return { ok: false, loi: 'Biên nhận không hợp lệ' };
+  return capNhatPush_(maPush, function (s, row, r) {
+    if (q.su === 'hien' && !r[P.swNhanLuc]) s.getRange(row, P.swNhanLuc + 1).setValue(NOW_());
+    if (q.su === 'bam' && !r[P.bamLuc]) s.getRange(row, P.bamLuc + 1).setValue(NOW_());
+    // Biên nhận có thể đến TRƯỚC khi máy chủ kịp ghi "đã chấp nhận" (lệnh gửi đang chạy) – không đổi trạng thái gửi ở đây.
+    return { ok: true };
+  });
+}
+
+/* ============================ HÀNG ĐỢI PUSH ============================ */
+/** Xếp 1 thông báo cho mỗi máy đang hoạt động (hoặc chỉ các máy trong chiMay). Gọi TRONG khóa. */
+function xepHangPush_(ev, chiMay) {
+  var may = rows_('dk').filter(function (d) { return d.trangThai === 'HOAT_DONG' && (!chiMay || chiMay.indexOf(d.id) >= 0); });
+  var co = {}; docCuoi_('pu').forEach(function (r) { co[r.maPush] = 1; });
+  var s = sh_('pu'), now = NOW_(), n = 0;
+  may.forEach(function (d) {
+    var maPush = ev.maSuKien + '#' + d.id;
+    if (co[maPush]) return;
+    s.appendRow([maPush, ev.maSuKien, d.id, 'CHO_GUI', 0, '', '', '', '', '', '', '', now, now, '', '']);
+    n++;
+  });
+  return n;
+}
+
+/** Gửi ngay các thông báo của 1 sự kiện (khi con vừa bấm) – không chờ bộ hẹn giờ. */
+function guiNgay_(maSK) {
+  var kq = xuLyHangDoi_(function (r) { return r.maSuKien === maSK; });
+  return kq;
+}
+
+/** Lấy các dòng cần gửi (trong khóa) -> gửi song song NGOÀI khóa -> ghi kết quả (trong khóa).
+ *  Ghi DANG_GUI + tăng số lần TRƯỚC khi gửi: bị ngắt giữa chừng thì lần sau biết là "có thể đã gửi". */
+function xuLyHangDoi_(loc) {
+  var now = NOW_(), viec = [];
+  khoa_(function () {
+    var s = sh_('pu'), last = s.getLastRow(), from = Math.max(2, last - DOC_TOI_DA + 1);
+    if (last < 2) return;
+    var v = s.getRange(from, 1, last - from + 1, T.pu[1].length).getValues();
+    var mayTheoId = {}; rows_('dk').forEach(function (d) { mayTheoId[d.id] = d; });
+    for (var i = 0; i < v.length; i++) {
+      var r = v[i], row = from + i, tt = String(r[P.trangThai]), obj = hangPu_(r);
+      if (loc && !loc(obj)) continue;
+      var den = tt === 'CHO_GUI' || (tt === 'THU_LAI' && new Date(r[P.thuLaiLuc]).getTime() <= now.getTime()) ||
+                (tt === 'DANG_GUI' && now.getTime() - new Date(r[P.lanGuiCuoiLuc]).getTime() > KET_DANG_GUI_GIAY * 1000);
+      if (!den) continue;
+      var may = mayTheoId[obj.dangKyId];
+      if (!may || may.trangThai !== 'HOAT_DONG') { datPush_(s, row, { trangThai: 'HET_HAN_DANG_KY', lyDo: 'Máy đã hủy/hết hạn đăng ký', capNhat: now }); continue; }
+      var lan = (Number(r[P.soLan]) || 0) + 1;
+      if (lan > TOI_DA_LAN) { datPush_(s, row, { trangThai: 'THAT_BAI', lyDo: 'Hết ' + TOI_DA_LAN + ' lần thử. ' + r[P.lyDo], capNhat: now }); continue; }
+      datPush_(s, row, { soLan: lan, lanGuiCuoiLuc: now, capNhat: now, trangThai: 'DANG_GUI' });
+      viec.push({ row: row, maPush: obj.maPush, maSuKien: obj.maSuKien, lan: lan, may: may });
+    }
+    SpreadsheetApp.flush();
+  });
+  if (!viec.length) return { soGui: 0 };
+
+  var sk = {}; docCuoi_('sk').forEach(function (e) { sk[e.maSuKien] = e; });
+  var vapid = khoaVapid_(), yc = [], loiTao = {};
+  viec.forEach(function (w, i) {
+    try {
+      var e = sk[w.maSuKien] || { loai: 'thu', tieuDe: 'Gia đình của mình', noiDung: 'Có thông báo mới' };
+      var noiDung = JSON.stringify({ v: 1, i: w.maSuKien, p: w.maPush, r: maBienNhan_(w.maPush), l: e.loai,
+                                     t: e.tieuDe, b: e.noiDung, n: w.lan });
+      var req = WP.buildRequest({ endpoint: w.may.endpoint, keys: { p256dh: w.may.p256dh, auth: w.may.auth } }, noiDung, vapid,
+                                { payload: true, ttl: TTL_GIAY[e.loai] || 3600, urgency: 'high' });
+      req.url = w.may.endpoint;
+      yc.push(req); w.idx = yc.length - 1;
+    } catch (err) { loiTao[i] = String(err && err.message || err); }
+  });
+  var t0 = Date.now(), resp = [], loiMang = '';
+  try { resp = yc.length ? UrlFetchApp.fetchAll(yc) : []; } catch (err) { loiMang = String(err && err.message || err); }
+  var ms = Date.now() - t0, tong = { soGui: viec.length, chapNhan: 0, thuLai: 0, hetHan: 0, loi: 0, ms: ms };
+
+  khoa_(function () {
+    var s = sh_('pu'), now2 = NOW_();
+    viec.forEach(function (w, i) {
+      if (loiTao[i]) { datPush_(s, w.row, { trangThai: 'THAT_BAI', lyDo: 'Không tạo được yêu cầu: ' + loiTao[i], capNhat: now2 }); tong.loi++; return; }
+      var r = resp[w.idx];
+      if (!r) {   // lỗi mạng trước/trong khi gửi: không biết đã đi chưa -> thử lại (điện thoại gộp theo tag nếu trùng)
+        datPush_(s, w.row, { trangThai: 'THU_LAI', thuLaiLuc: new Date(now2.getTime() + CHO_THU_LAI_GIAY[Math.min(w.lan - 1, 3)] * 1000),
+                             lyDo: 'Lỗi mạng khi gửi: ' + (loiMang || 'không có phản hồi'), capNhat: now2, msGui: ms });
+        tong.thuLai++; return;
+      }
+      var code = r.getResponseCode(), pl = WP.classifyResponse(code, r.getAllHeaders(), r.getContentText());
+      if (pl.tt === 'DA_CHAP_NHAN_PUSH') { datPush_(s, w.row, { maHTTP: code, chapNhanLuc: now2, lyDo: '', capNhat: now2, msGui: ms, trangThai: 'DA_CHAP_NHAN' }); tong.chapNhan++; return; }
+      if (pl.xoaDangKy) { danhDauMay_(w.may.id, 'HET_HAN'); datPush_(s, w.row, { maHTTP: code, lyDo: pl.lyDo, capNhat: now2, trangThai: 'HET_HAN_DANG_KY' }); tong.hetHan++; return; }
+      if (pl.thuLai && w.lan < TOI_DA_LAN) {
+        var cho = Math.max(pl.sauGiay || 0, CHO_THU_LAI_GIAY[Math.min(w.lan - 1, 3)]);
+        datPush_(s, w.row, { maHTTP: code, lyDo: pl.lyDo, thuLaiLuc: new Date(now2.getTime() + cho * 1000), capNhat: now2, msGui: ms, trangThai: 'THU_LAI' });
+        tong.thuLai++; return;
+      }
+      datPush_(s, w.row, { maHTTP: code, lyDo: (pl.thuLai ? 'Hết ' + TOI_DA_LAN + ' lần thử. ' : '') + pl.lyDo, capNhat: now2, msGui: ms, trangThai: 'THAT_BAI' }); tong.loi++;
+    });
+  });
+  return tong;
+}
+
+/* ============================ BỘ HẸN GIỜ 5 PHÚT ============================ */
+/** Phát hiện quá giờ (đến trường / về nhà) + gửi lại thông báo đến hạn thử lại. Không phụ thuộc cha mẹ mở app. */
+function kiemTraPush() {
+  var bd = Date.now(), ct = '', loi = '';
+  try {
+    var tat = Number(PropertiesService.getScriptProperties().getProperty('TAT_LUC') || 0);
+    if (tat && NOW_().getTime() > tat) { dungThuNghiem(); ct = 'tự tắt sau ' + TU_TAT_SAU_GIO + ' giờ'; return; }
+    var moi = phatHienQuaGio_();
+    var bs = boSungThieu_();
+    var kq = xuLyHangDoi_(null);
+    ct = 'quá giờ mới ' + moi + (bs ? '; BỔ SUNG ' + bs + ' thông báo bị thiếu' : '') + '; gửi ' + kq.soGui + (kq.soGui ? ' (chấp nhận ' + kq.chapNhan + ', thử lại ' + kq.thuLai + ', hết hạn ' + kq.hetHan + ', lỗi ' + kq.loi + ')' : '');
+  } catch (e) { loi = String(e && e.message || e); }
+  finally { ghiNhatKy_('hen-gio', Date.now() - bd, ct, loi); }
+}
+function phatHienQuaGio_() {
+  return khoa_(function () {
+    var now = NOW_(), ngay = day_(now), sk = docCuoi_('sk'), n = 0;
+    var da = {}; sk.forEach(function (e) { if (e.ngay === ngay) da[e.maSuKien] = 1; });
+    rows_('con').forEach(function (con) {
+      [['den', con.hanDen], ['ve', con.hanVe]].forEach(function (p) {
+        var loai = p[0], han = p[1];
+        if (!han || now.getTime() <= hanLuc_(ngay, han)) return;
+        var L = '-L' + luot_(con.ma);
+        if (da['XN-' + ngay + '-' + con.ma + '-' + loai + L]) return;           // con đã xác nhận
+        var maSK = 'QG-' + ngay + '-' + con.ma + '-' + loai + L;
+        if (da[maSK]) return;                                                     // đã cảnh báo rồi
+        var ev = { maSuKien: maSK, loai: 'quagio_' + loai,
+                   tieuDe: '⚠ ' + con.ten + ' chưa báo ' + (loai === 've' ? 'về nhà' : 'đến trường'),
+                   noiDung: 'Quá hạn ' + han + ' (phát hiện ' + hm_(now) + '). Hãy gọi kiểm tra.' };
+        sh_('sk').appendRow([maSK, "'" + ngay, con.ma, ev.loai, now, Math.round((now.getTime() - hanLuc_(ngay, han)) / 60000), '', ev.tieuDe, ev.noiDung]);
+        xepHangPush_(ev); n++;
+      });
+    });
+    return n;
+  });
+}
+
+/** CHỐNG MẤT: sự kiện (hôm qua/hôm nay) đã ghi nhưng thiếu dòng Push cho máy đang hoạt động (lỗi giữa 2 bước ghi)
+ *  -> xếp hàng bổ sung. Chỉ cho máy đăng ký TRƯỚC sự kiện; bỏ qua thông báo thử (chỉ dành 1 máy). */
+function boSungThieu_() {
+  return khoa_(function () {
+    var now = NOW_(), homQua = day_(new Date(now.getTime() - 86400000)), n = 0;
+    var may = rows_('dk').filter(function (d) { return d.trangThai === 'HOAT_DONG'; });
+    var co = {}; docCuoi_('pu').forEach(function (r) { co[r.maPush] = 1; });
+    docCuoi_('sk').forEach(function (e) {
+      if (e.loai === 'thu' || e.ngay < homQua) return;
+      var thieu = may.filter(function (d) { return !co[e.maSuKien + '#' + d.id] && new Date(d.taoLuc).getTime() <= new Date(e.luc).getTime(); });
+      if (thieu.length) n += xepHangPush_(e, thieu.map(function (d) { return d.id; }));
+    });
+    return n;
+  });
+}
+
+/* ============================ KẾT QUẢ ============================ */
+/** Tổng hợp cho báo cáo: theo từng máy, 3 mức xác nhận và độ trễ. Ghi vào Nhật ký thực thi. */
+function xemKetQua() {
+  var may = rows_('dk'), pu = docCuoi_('pu'), sk = {}, out = [];
+  docCuoi_('sk').forEach(function (e) { sk[e.maSuKien] = e; });
+  may.forEach(function (d) {
+    var ds = pu.filter(function (p) { return p.dangKyId === d.id; }), dem = {};
+    ds.forEach(function (p) { dem[p.trangThai] = (dem[p.trangThai] || 0) + 1; });
+    var tre = ds.filter(function (p) { return p.swNhanLuc && sk[p.maSuKien]; }).map(function (p) { return (new Date(p.swNhanLuc) - new Date(sk[p.maSuKien].luc)) / 1000; }).sort(function (a, b) { return a - b; });
+    out.push(d.id + ' ' + d.tenMay + ' [' + d.nenTang + '] ' + d.trangThai + ' | tổng ' + ds.length + ' ' + JSON.stringify(dem) +
+      ' | máy chủ đẩy chấp nhận ' + ds.filter(function (p) { return p.chapNhanLuc; }).length +
+      ' | SW nhận+hiển thị ' + ds.filter(function (p) { return p.swNhanLuc; }).length +
+      ' | người xác nhận thấy ' + ds.filter(function (p) { return p.nguoiThayLuc; }).length +
+      ' | bấm ' + ds.filter(function (p) { return p.bamLuc; }).length +
+      ' | trễ sự kiện→điện thoại (giây) trung vị ' + (tre.length ? tre[Math.floor(tre.length / 2)] : '-') + ', lớn nhất ' + (tre.length ? tre[tre.length - 1] : '-'));
+  });
+  var nk = docCuoi_('nk', 400).filter(function (x) { return x.nguon === 'hen-gio'; }), ms = nk.map(function (x) { return Number(x.thoiGian_ms) || 0; }).sort(function (a, b) { return a - b; });
+  out.push('Hẹn giờ: ' + nk.length + ' lần, ms trung vị ' + (ms[Math.floor(ms.length / 2)] || '-') + ', lớn nhất ' + (ms[ms.length - 1] || '-') + ', lỗi ' + nk.filter(function (x) { return x.loi; }).length);
+  var qg = Object.keys(sk).filter(function (k) { return k.indexOf('QG-') === 0; }).map(function (k) { return k + ' phát hiện ' + fmt_(sk[k].luc) + ' (sau hạn ' + sk[k].muonPhut + ' phút)'; });
+  out.push('Cảnh báo quá giờ: ' + (qg.length ? qg.join('; ') : 'chưa có'));
+  out.forEach(function (l) { Logger.log(l); });
+  return out;
+}
+
+/* ============================ KHÓA VAPID (giữ nguyên từ v3.1, tạo bằng WebCrypto) ============================ */
+/** Menu trong Google Sheets (hộp thoại tạo khóa chỉ mở được từ Sheets, không mở được từ trình soạn mã). */
+function onOpen() { SpreadsheetApp.getUi().createMenu('Thử nghiệm').addItem('Tạo khóa VAPID', 'moTaoKhoaVapid').addToUi(); }
+function moTaoKhoaVapid() {
+  SpreadsheetApp.getUi().showModalDialog(HtmlService.createHtmlOutputFromFile('KhoaVapid').setWidth(420).setHeight(300), 'Tạo khóa VAPID (thử nghiệm)');
+}
+function luuKhoaVapid(jwk, mau, chuKy, ghiDe) {
+  return khoa_(function () {
+    var pr = PropertiesService.getScriptProperties();
+    if (pr.getProperty('VAPID_PRIVATE') && !ghiDe) return { ok: false, loi: 'Đã có khóa. Muốn thay phải chọn "ghi đè".' };
+    var k = WP.importVapidJwk(jwk);
+    var t = WP._t, dung = t.verify(t.utf8(String(mau)), t.b64uDec(chuKy), t.b64uDec(k.publicKey));
+    if (!dung) return { ok: false, loi: 'Chữ ký mẫu của trình duyệt không xác minh được – không lưu.' };
+    pr.setProperties({ VAPID_PRIVATE: k.privateKey, VAPID_PUBLIC: k.publicKey, VAPID_TAO_LUC: fmt_(NOW_()) });
+    return { ok: true, publicKey: k.publicKey, vanTay: sha256Hex_(t.b64uDec(k.publicKey)).slice(0, 16) };
+  });
+}
+function layKhoaCongKhaiVapid() { return PropertiesService.getScriptProperties().getProperty('VAPID_PUBLIC') || ''; }
+function khoaVapid_() {
+  var pr = PropertiesService.getScriptProperties(), pub = pr.getProperty('VAPID_PUBLIC'), pri = pr.getProperty('VAPID_PRIVATE');
+  if (!pub || !pri) throw new Error('Chưa có khóa VAPID');
+  return { publicKey: pub, privateKey: pri, subject: 'mailto:giadinhcuaminh.app@gmail.com' };
+}
+
+/* ============================ TIỆN ÍCH ============================ */
+function sh_(k) { var ss = SpreadsheetApp.getActive(), d = T[k], s = ss.getSheetByName(d[0]); if (!s) { s = ss.insertSheet(d[0]); s.appendRow(d[1]); s.setFrozenRows(1); } return s; }
+function obj_(k, r) {
+  var o = {}; T[k][1].forEach(function (c, j) { o[c] = r[j]; });
+  if (o.ngay !== undefined) o.ngay = day_(o.ngay);
+  ['ma', 'maSuKien', 'maPush', 'dangKyId', 'trangThai', 'id', 'loai'].forEach(function (c) { if (o[c] !== undefined) o[c] = String(o[c]); });
+  if (k === 'con') { o.hanDen = hm2_(o.hanDen); o.hanVe = hm2_(o.hanVe); }
+  return o;
+}
+/** Đọc toàn bộ – CHỈ cho trang nhỏ (P_Con, P_DangKy: vài dòng). */
+function rows_(k) { return sh_(k).getDataRange().getValues().slice(1).map(function (r) { return obj_(k, r); }); }
+/** Đọc theo phạm vi: chỉ n dòng cuối (mặc định 400). Sự kiện/push mới luôn ở cuối trang. */
+function docCuoi_(k, n) {
+  var s = sh_(k), last = s.getLastRow(); n = n || DOC_TOI_DA;
+  if (last < 2) return [];
+  var from = Math.max(2, last - n + 1);
+  return s.getRange(from, 1, last - from + 1, T[k][1].length).getValues().map(function (r) { return obj_(k, r); });
+}
+function hangPu_(r) { return obj_('pu', r); }
+function datPush_(s, row, o) {     // cột phụ trước, trangThai SAU CÙNG
+  Object.keys(o).forEach(function (c) { if (c !== 'trangThai') s.getRange(row, P[c] + 1).setValue(o[c]); });
+  if (o.trangThai !== undefined) s.getRange(row, P.trangThai + 1).setValue(o.trangThai);
+}
+function capNhatPush_(maPush, fn) {
+  return khoa_(function () {
+    var s = sh_('pu'), last = s.getLastRow(), from = Math.max(2, last - DOC_TOI_DA + 1);
+    if (last < 2) return { ok: false, loi: 'Không thấy' };
+    var col = s.getRange(from, P.maPush + 1, last - from + 1, 1).getValues();
+    for (var i = col.length - 1; i >= 0; i--) if (String(col[i][0]) === maPush) {
+      var row = from + i; return fn(s, row, s.getRange(row, 1, 1, T.pu[1].length).getValues()[0]);
+    }
+    return { ok: false, loi: 'Không thấy thông báo ' + maPush };
+  });
+}
+function danhDauMay_(id, tt) {
+  var s = sh_('dk'), v = s.getDataRange().getValues();
+  for (var i = 1; i < v.length; i++) if (String(v[i][D.id]) === id) { s.getRange(i + 1, D.trangThai + 1).setValue(tt); s.getRange(i + 1, D.capNhat + 1).setValue(NOW_()); }
+}
+function maBienNhan_(maPush) {
+  var bm = PropertiesService.getScriptProperties().getProperty('BI_MAT_BIEN_NHAN') || '';
+  var h = Utilities.computeHmacSha256Signature(maPush, bm);
+  return Utilities.base64EncodeWebSafe(h).replace(/=+$/, '').slice(0, 22);
+}
+function taoMa_(n) {    // mã ngẫu nhiên: lấy từ UUID ngẫu nhiên của Google (không dùng Math.random)
+  var s = ''; while (s.length < n) s += Utilities.getUuid().replace(/-/g, '');
+  return s.slice(0, n).toUpperCase();
+}
+function ghiNhatKy_(nguon, ms, ct, loi) { try { sh_('nk').appendRow([NOW_(), nguon, ms, String(ct || '').slice(0, 300), String(loi || '').slice(0, 300)]); } catch (e) {} }
+function luot_(ma) { return PropertiesService.getScriptProperties().getProperty('LUOT_' + ma) || '0'; }
+function khoa_(fn) { var l = LockService.getScriptLock(); if (!l.tryLock(25000)) throw new Error('Đang bận (khóa)'); try { return fn(); } finally { l.releaseLock(); } }
+function day_(d) { if (!d) return ''; if (typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)) return d; return Utilities.formatDate(new Date(d), TZ, 'yyyy-MM-dd'); }
+function hm_(d) { return Utilities.formatDate(new Date(d), TZ, 'HH:mm'); }
+function fmt_(d) { return Utilities.formatDate(new Date(d), TZ, 'dd/MM HH:mm:ss'); }
+function fmtOr_(d) { return d ? fmt_(d) : ''; }
+function hm2_(v) { if (v instanceof Date) return Utilities.formatDate(v, TZ, 'HH:mm'); var m = String(v || '').match(/^(\d{1,2}):(\d{2})/); return m ? ('0' + m[1]).slice(-2) + ':' + m[2] : ''; }
+function hanLuc_(ngay, hm) { var p = ngay.split('-'), t = hm.split(':'); return Date.UTC(+p[0], +p[1] - 1, +p[2], +t[0] - 7, +t[1]); }
+function sha256Hex_(bytes) { return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, bytes).map(function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join(''); }
