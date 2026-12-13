@@ -12,6 +12,8 @@ var LOAI_TEP = { gs: 'SERVER_JS', html: 'HTML', json: 'JSON' };
 
 /** Chạy 1 lần (trên máy tính): lưu mã bản triển khai web app, tạo bộ hẹn giờ 10 phút, chạy thử ngay. */
 function caiDatTuCapNhat() {
+  // Buộc Google hỏi lại đủ quyền (khi trước đó lỡ bấm Hủy hoặc bỏ chọn bớt quyền)
+  if (ScriptApp.requireAllScopes) ScriptApp.requireAllScopes(ScriptApp.AuthMode.FULL);
   var pr = PropertiesService.getScriptProperties();
   pr.setProperty('MA_TRIEN_KHAI', 'AKfycbz7SFtjMkvhYou0jvcZJ58xKK_eDAG1LQK1HdEVI6IcclF09dRR6uOh8knN2l6x8cKn');
   ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'tuCapNhat') ScriptApp.deleteTrigger(t); });
