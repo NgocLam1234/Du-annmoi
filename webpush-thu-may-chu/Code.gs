@@ -337,7 +337,8 @@ function kiemTraPush() {
   var bd = Date.now(), ct = '', loi = '';
   try {
     var tat = Number(PropertiesService.getScriptProperties().getProperty('TAT_LUC') || 0);
-    if (tat && NOW_().getTime() > tat && !pilotDangChay_(NOW_())) { dungThuNghiem(); ct = 'tự tắt sau ' + TU_TAT_SAU_GIO + ' giờ'; return; }
+    // TỰ TẮT 72 GIỜ LUÔN THẮNG: dừng bất kể pilot (pilot không bao giờ kéo dài thời gian thử)
+    if (tat && NOW_().getTime() > tat) { dungThuNghiem(); ct = 'tự tắt sau ' + TU_TAT_SAU_GIO + ' giờ'; return; }
     var moi = phatHienQuaGio_();
     var pl = taoLuotPilot_();
     var gl = guiLaiKhongBienNhan_();
@@ -433,6 +434,8 @@ function guiLaiKhongBienNhan_() {
 /* ============================ PILOT ĐO ĐỘ TIN CẬY ============================ */
 function pilotDuocDuyet_() {
   if (!PILOT.batDau || !PILOT.ketThuc || !PILOT.dichDangKy || !PILOT.dichDangKy.length) return false;
+  var tat = Number(PropertiesService.getScriptProperties().getProperty('TAT_LUC') || 0);
+  if (!(gioVN_(PILOT.ketThuc) > gioVN_(PILOT.batDau)) || (tat && gioVN_(PILOT.ketThuc) > tat)) return false;   // cửa sổ sai hoặc vượt mốc tự tắt -> KHÔNG duyệt
   var can = 'DUYET|' + PILOT.batDau + '|' + PILOT.ketThuc + '|' + PILOT.dichDangKy.slice().sort().join(',');
   return (PropertiesService.getScriptProperties().getProperty('PILOT_DUYET') || '') === can;
 }
