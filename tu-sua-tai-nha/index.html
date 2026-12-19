@@ -699,7 +699,7 @@ app.innerHTML=`${dzBox()}<h2 class="sec" style="margin-top:0" data-chon-tb>Chọ
 <div class="grid">${D.map(d=>`<button class="dev" data-d="${d.id}">${drawing(d.id)}<b>${d.n}</b><span>${d.s}</span></button>`).join('')}</div>
 <div class="legend" style="margin-top:16px">${pill(0)}<span>Người không biết kỹ thuật làm được</span>${pill(1)}<span>Làm được nếu cẩn thận, có chỗ phải dừng</span>${pill(2)}<span>Chỉ kiểm tra bên ngoài, rồi gọi thợ</span></div>
 <h2 class="sec">8 điều an toàn trước khi làm</h2><ul class="rules">${RULES.map(r=>`<li>${r}</li>`).join('')}</ul>
-<div class="tbmo" style="margin-top:22px"><button class="pbtn ghost" data-gopy="trang-chu">⭐ Chấm điểm và góp ý</button></div><p class="note">Phiên bản 1.1.2 (19/12/2026). Hình vẽ minh họa chung, máy nhà bạn có thể khác. Nội dung chưa được thợ hay tài liệu hãng kiểm chứng; chi phí là ước tính.</p><p class="note">Trang tải một thư viện quét mã vạch (ZXing) từ cdn.jsdelivr.net. Ảnh camera chỉ xử lý trên điện thoại của bạn, không gửi đi đâu.</p>`;scrollTo(0,0);
+<div class="tbmo" style="margin-top:22px"><button class="pbtn ghost" data-gopy="trang-chu">⭐ Chấm điểm và góp ý</button></div><p class="note">Phiên bản 1.2 (19/12/2026). Hình vẽ minh họa chung, máy nhà bạn có thể khác. Nội dung chưa được thợ hay tài liệu hãng kiểm chứng; chi phí là ước tính.</p><p class="note">Trang tải một thư viện quét mã vạch (ZXing) từ cdn.jsdelivr.net. Ảnh camera chỉ xử lý trên điện thoại của bạn, không gửi đi đâu.</p>`;scrollTo(0,0);
 }
 function device(id,part){
 const d=D.find(x=>x.id===id),pn=part&&DG[id].parts.find(p=>p.id===part);
@@ -1043,7 +1043,7 @@ home();
 </div></div>
 <script>
 (()=>{
-const BAN='1.1.2',$=s=>G.querySelector(s),G=document.getElementById('gopy'),CHU=['','Không giúp được','Giúp được ít','Tạm được','Hữu ích','Rất hữu ích'];
+const BAN='1.2',$=s=>G.querySelector(s),G=document.getElementById('gopy'),CHU=['','Không giúp được','Giúp được ít','Tạm được','Hữu ích','Rất hữu ích'];
 let sao=0,loai='',dangGui=false,nguon='';
 const saoBox=$('.sao');for(let i=1;i<=5;i++){const b=document.createElement('button');b.type='button';b.dataset.gs=i;b.textContent='★';b.setAttribute('role','radio');b.setAttribute('aria-label',i+' sao – '+CHU[i]);saoBox.appendChild(b)}
 const ve=()=>{saoBox.querySelectorAll('button').forEach(b=>{const on=+b.dataset.gs<=sao;b.classList.toggle('on',on);b.setAttribute('aria-checked',String(+b.dataset.gs===sao))});$('.saochu').textContent=sao?sao+'/5 – '+CHU[sao]:'';G.querySelectorAll('[data-gl]').forEach(b=>b.classList.toggle('on',b.dataset.gl===loai))};
@@ -1070,10 +1070,10 @@ const dong=()=>{G.hidden=true;document.body.style.overflow=''};
 const gui=async()=>{if(dangGui)return;if(!sao){bao('Bạn chọn số sao trước nhé (1 đến 5).','loi');return}
  const g=banGhi();if(/(\d[\s.-]?){9,}/.test(g.chu)||/@\S+\.\S+/.test(g.chu)){bao('Góp ý có vẻ chứa số điện thoại hoặc email. Xóa đi rồi gửi lại – ứng dụng không cần thông tin liên lạc.','loi');return}
  dangGui=true;const nut=$('[data-ggui]');nut.disabled=true;nut.textContent='Đang gửi…';
- let ok=false,ly='';try{const [db,us]=await hen(Promise.all([layDB(),layUS()]),10000)||[null,null];if(!db||!us)ly='khong-noi';else{const id=await us.id();if(!id)ly='khong-noi';else{await hen(db.doc('gopy/'+id).set(g).then(()=>{ok=true}),15000);if(!ok)ly='cham'}}}catch(e){ly=(e&&e.code)||'loi'}
+ let ok=false,ly='';if(typeof window.tsGuiGopY==='function'){try{const r=await hen(window.tsGuiGopY(g),15000);if(r&&r.kq==='ok')ok=true;else ly=!r?'cham':({khong_quyen:'kq-quyen',nhieu:'kq-nhieu'})[r.kq]||'khong-noi'}catch(e){ly='khong-noi'}}else try{const [db,us]=await hen(Promise.all([layDB(),layUS()]),10000)||[null,null];if(!db||!us)ly='khong-noi';else{const id=await us.id();if(!id)ly='khong-noi';else{await hen(db.doc('gopy/'+id).set(g).then(()=>{ok=true}),15000);if(!ok)ly='cham'}}}catch(e){ly=(e&&e.code)||'loi'}
  dangGui=false;nut.disabled=false;nut.textContent='Gửi góp ý';
  if(ok){bao('Đã gửi góp ý tới nơi lưu của ứng dụng. Cảm ơn bạn!','ok');$('[data-gchep]').hidden=true;try{localStorage.setItem('tusua-gopy-da',g.luc)}catch(e){}const b=$('[data-gchu-app]');if(!b.hidden)layDB().then(db=>db&&docTatCa(db));return}
- bao(((({'khong-noi':'Chưa gửi được: bản này không kết nối được nơi lưu góp ý (ví dụ mở từ tệp hoặc chưa đăng nhập). ','not_granted':'Chưa gửi được: quyền của bạn trên bản này không cho lưu góp ý (có thể chỉ có quyền xem, hoặc chưa cho phép). ','quota_exceeded':'Chưa gửi được: nơi lưu góp ý đã đầy. ','resource_exhausted':'Chưa gửi được: đang gửi quá nhiều, thử lại sau ít phút. ','cham':'Chưa chắc đã gửi được (mạng chậm quá 15 giây). '})[ly])||'Chưa gửi được ('+ly+'). ')+'Bạn có thể bấm “Sao chép góp ý” rồi gửi qua Zalo/tin nhắn cho người đã giới thiệu ứng dụng.','loi');$('[data-gchep]').hidden=false};
+ bao(((({'khong-noi':'Chưa gửi được: bản này không kết nối được nơi lưu góp ý (ví dụ mở từ tệp hoặc chưa đăng nhập). ','not_granted':'Chưa gửi được: quyền của bạn trên bản này không cho lưu góp ý (có thể chỉ có quyền xem, hoặc chưa cho phép). ','quota_exceeded':'Chưa gửi được: nơi lưu góp ý đã đầy. ','resource_exhausted':'Chưa gửi được: đang gửi quá nhiều, thử lại sau ít phút. ','cham':'Chưa chắc đã gửi được (mạng chậm quá 15 giây). ','kq-quyen':'Chưa gửi được: điện thoại này chưa được duyệt dùng ứng dụng. ','kq-nhieu':'Hôm nay bạn đã gửi nhiều góp ý rồi, mai gửi tiếp nhé. '})[ly])||'Chưa gửi được ('+ly+'). ')+'Bạn có thể bấm “Sao chép góp ý” rồi gửi qua Zalo/tin nhắn cho người đã giới thiệu ứng dụng.','loi');$('[data-gchep]').hidden=false};
 const chep=async()=>{const t=vanBan(banGhi());let ok=false;try{if(navigator.share){await navigator.share({text:t});return}}catch(e){if(e&&e.name==='AbortError')return}
  try{await navigator.clipboard.writeText(t);ok=true}catch(e){}if(!ok)prompt('Sao chép đoạn này:',t);else bao('Đã sao chép. Dán vào Zalo/tin nhắn để gửi.','ok')};
 G.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.hasAttribute('data-gdong'))dong();else if(b.dataset.gs){sao=+b.dataset.gs;ve()}else if(b.dataset.gl){loai=loai===b.dataset.gl?'':b.dataset.gl;ve()}else if(b.hasAttribute('data-ggui'))gui();else if(b.hasAttribute('data-gchep'))chep()});
@@ -1088,14 +1088,16 @@ window.gopY=mo;
 <p>Nhập <b>mã mời</b> mà người giới thiệu gửi cho bạn. Chỉ cần nhập một lần trên điện thoại này.</p>
 <label class="cl">Mã mời<input id="cMa" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40"></label>
 <label class="cl">Tên gọi (không bắt buộc) – để người giới thiệu biết bạn là ai<input id="cTen" maxlength="30" placeholder="Ví dụ: Cô Lan Q7"></label>
-<p class="hint" style="margin:4px 0 0">Đừng ghi số điện thoại, địa chỉ. Ứng dụng chỉ lưu mã mời đúng/sai, tên gọi và một mã ngẫu nhiên của điện thoại này để đếm số người dùng.</p>
+<p class="hint" style="margin:4px 0 0">Đừng ghi số điện thoại, địa chỉ. Người giới thiệu chỉ thấy tên gọi, một mã ngẫu nhiên của điện thoại này (để đếm số người dùng), số lần mở và góp ý nếu bạn gửi.</p>
 <div class="tbmo"><button class="pbtn" data-cvao>Vào ứng dụng</button></div>
 </div>
 <div data-ccho hidden><p><b>Ứng dụng đã đủ số người dùng.</b> Yêu cầu của bạn đã được ghi lại và đang chờ người giới thiệu đồng ý.</p><div class="tbmo"><button class="pbtn" data-ckiem>Kiểm tra lại</button></div></div>
+<div data-ctam hidden><p><b>Ứng dụng đang tạm dừng.</b></p><p data-ctamchu></p><div class="tbmo"><button class="pbtn ghost" data-ckiem>Kiểm tra lại</button></div></div>
 <div data-cchan hidden><p><b>Điện thoại này chưa được dùng ứng dụng.</b> Liên hệ người đã giới thiệu ứng dụng cho bạn.</p><div class="tbmo"><button class="pbtn ghost" data-ckiem>Kiểm tra lại</button></div></div>
 <p class="gtt" data-cbao role="status"></p>
 </div></div>
 <style>#cong{position:fixed;inset:0;z-index:40;background:var(--bg);overflow:auto;padding:24px 16px calc(24px + env(safe-area-inset-bottom))}#cong[hidden]{display:none}#cong .cw{max-width:560px;margin:0 auto}#cong .cl{display:grid;gap:4px;font-weight:700;font-size:17px;margin:12px 0}#cong input{font-size:20px;padding:12px;border:2px solid var(--ink);border-radius:10px;background:var(--bg);color:var(--ink);min-height:52px;width:100%}#cong .gtt{margin-top:12px;font-weight:700}#cong .gtt.loi{color:#c0392b}</style>
+<script>window.__TS_MAY_CHU='https://script.google.com/macros/s/AKfycbyl0i-ble254vcWMiYXlDKM9p9PAXkSXanywfJFrVXsD0WzMa-BRerDcw7zLoxSQC6_ZQ/exec';/* máy chủ App khach, 19/12/2026 */</script>
 <script>
 /* CỔNG MÃ MỜI (PA2, 19/12/2026): chỉ bật trên bản GitHub Pages khi đã có địa chỉ máy chủ.
    Đây là "cửa mềm": nội dung app vẫn nằm trong tệp công khai. */
@@ -1107,21 +1109,25 @@ const C=document.getElementById('cong'),q=s=>C.querySelector(s);
 const doc=k=>{try{return localStorage.getItem(k)}catch(e){return null}},ghi=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
 let may=doc('ts_may');if(!may){may=(crypto.randomUUID?crypto.randomUUID():Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join(''));ghi('ts_may',may)}
 const bao=(t,l)=>{const b=q('[data-cbao]');b.textContent=t||'';b.className='gtt'+(l?' '+l:'')};
-const hien=tt=>{q('[data-cnhap]').hidden=tt!=='nhap';q('[data-ccho]').hidden=tt!=='cho';q('[data-cchan]').hidden=tt!=='chan';
+const hien=tt=>{q('[data-cnhap]').hidden=tt!=='nhap';q('[data-ccho]').hidden=tt!=='cho';q('[data-cchan]').hidden=tt!=='chan';q('[data-ctam]').hidden=tt!=='tam';
  if(tt==='duyet'){C.hidden=true;document.body.style.overflow='';return}C.hidden=false;document.body.style.overflow='hidden'};
 const goi=async o=>{const ctl=new AbortController(),t=setTimeout(()=>ctl.abort(),15000);
  try{const r=await fetch(MAY_CHU,{method:'POST',body:JSON.stringify(Object.assign({may},o)),signal:ctl.signal});return await r.json()}finally{clearTimeout(t)}};
 const nhan=(kq,tuNhap)=>{const k=kq&&kq.kq;
+ if(k==='duyet'&&kq.tamDung){ghi('ts_tt','duyet');q('[data-ctamchu]').textContent=String(kq.tamDung).slice(0,200);hien('tam');bao('');return}
  if(k==='duyet'||k==='cho'||k==='chan'){ghi('ts_tt',k);hien(k);bao('');if(k==='cho'&&!tuNhap)bao('Vẫn đang chờ người giới thiệu đồng ý.');return}
  if(k==='chuaco'){ghi('ts_tt','');hien('nhap');return}
  if(k==='sai')return bao('Mã mời không đúng. Kiểm tra lại mã người giới thiệu gửi.','loi');
  if(k==='khoa_tam')return bao('Nhập sai quá nhiều lần. Thử lại sau 1 giờ.','loi');
+ if(k==='tam_ngung')return bao('Ứng dụng tạm ngừng nhận người mới trong 1 giờ. Thử lại sau hoặc liên hệ người giới thiệu.','loi');
+ if(k==='ngung')return bao('Ứng dụng tạm ngừng nhận người mới. Liên hệ người giới thiệu.','loi');
  if(k==='day')return bao('Ứng dụng tạm ngừng nhận người mới. Liên hệ người giới thiệu.','loi');
  bao('Chưa kết nối được. Kiểm tra mạng rồi thử lại.','loi')};
 const vao=async()=>{const ma=q('#cMa').value.trim();if(!ma){bao('Bạn nhập mã mời trước nhé.','loi');return}
  const n=q('[data-cvao]');n.disabled=true;bao('Đang kiểm tra…');
  try{nhan(await goi({hanh:'dangky',ma,ten:q('#cTen').value.trim().slice(0,30)}),true)}catch(e){bao('Chưa kết nối được. Kiểm tra mạng rồi thử lại.','loi')}finally{n.disabled=false}};
-const kiem=async nen=>{try{const kq=await goi({hanh:'kiemtra'});if(nen&&kq&&kq.kq==='duyet')return;nhan(kq,false)}catch(e){if(!nen)bao('Chưa kết nối được. Kiểm tra mạng rồi thử lại.','loi')}};
+const kiem=async nen=>{try{const kq=await goi({hanh:'kiemtra'});if(nen&&kq&&kq.kq==='duyet'&&!kq.tamDung)return;nhan(kq,false)}catch(e){if(!nen)bao('Chưa kết nối được. Kiểm tra mạng rồi thử lại.','loi')}};
+window.tsGuiGopY=g=>goi({hanh:'gopy',sao:g.sao,loai:g.loai,chu:g.chu,ban:g.ban});
 q('[data-cvao]').addEventListener('click',vao);
 q('#cMa').addEventListener('keydown',e=>{if(e.key==='Enter')vao()});
 C.querySelectorAll('[data-ckiem]').forEach(b=>b.addEventListener('click',()=>{bao('Đang kiểm tra…');kiem(false)}));
