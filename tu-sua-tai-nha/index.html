@@ -685,7 +685,7 @@ app.innerHTML=`${dzBox()}<h2 class="sec" style="margin-top:0" data-chon-tb>Chọ
 <div class="grid">${D.map(d=>`<button class="dev" data-d="${d.id}">${drawing(d.id)}<b>${d.n}</b><span>${d.s}</span></button>`).join('')}</div>
 <div class="legend" style="margin-top:16px">${pill(0)}<span>Người không biết kỹ thuật làm được</span>${pill(1)}<span>Làm được nếu cẩn thận, có chỗ phải dừng</span>${pill(2)}<span>Chỉ kiểm tra bên ngoài, rồi gọi thợ</span></div>
 <h2 class="sec">8 điều an toàn trước khi làm</h2><ul class="rules">${RULES.map(r=>`<li>${r}</li>`).join('')}</ul>
-<div class="tbmo" style="margin-top:22px"><button class="pbtn ghost" data-gopy="trang-chu">⭐ Chấm điểm và góp ý</button></div><p class="note">Phiên bản 1.1 (19/12/2026). Hình vẽ minh họa chung, máy nhà bạn có thể khác. Nội dung chưa được thợ hay tài liệu hãng kiểm chứng; chi phí là ước tính.</p>`;scrollTo(0,0);
+<div class="tbmo" style="margin-top:22px"><button class="pbtn ghost" data-gopy="trang-chu">⭐ Chấm điểm và góp ý</button></div><p class="note">Phiên bản 1.1.1 (19/12/2026). Hình vẽ minh họa chung, máy nhà bạn có thể khác. Nội dung chưa được thợ hay tài liệu hãng kiểm chứng; chi phí là ước tính.</p><p class="note">Trang tải một thư viện quét mã vạch (ZXing) từ cdn.jsdelivr.net. Ảnh camera chỉ xử lý trên điện thoại của bạn, không gửi đi đâu.</p>`;scrollTo(0,0);
 }
 function device(id,part){
 const d=D.find(x=>x.id===id),pn=part&&DG[id].parts.find(p=>p.id===part);
@@ -1022,14 +1022,14 @@ home();
 <div class="gloai" role="group" aria-label="Loại góp ý"><button data-gl="khen">👍 Khen</button><button data-gl="gopy">💡 Góp ý</button><button data-gl="loi">⚠ Báo nội dung sai</button></div>
 <label for="gchu" class="hint">Góp ý (không bắt buộc, tối đa 1000 chữ)</label>
 <textarea id="gchu" rows="5" maxlength="1000" placeholder="Ví dụ: hướng dẫn máy giặt dễ hiểu, nhưng hình vẽ cục nóng khó nhìn…"></textarea>
-<p class="hint" style="margin:6px 0 0"><b>Đừng ghi tên, số điện thoại, địa chỉ.</b> Góp ý được lưu ở nơi lưu của ứng dụng; chỉ chủ ứng dụng và người được chủ cho quyền sửa ứng dụng đọc được, người dùng khác không xem được. Đừng ghi thông tin sức khỏe hay thông tin riêng khác. Mỗi người một lượt chấm, gửi lại sẽ thay lượt cũ.</p>
+<p class="hint" style="margin:6px 0 0"><b>Đừng ghi tên, số điện thoại, địa chỉ.</b> Nếu bản bạn đang mở có nơi lưu góp ý, chỉ chủ ứng dụng và người được chủ cho quyền sửa ứng dụng đọc được, người dùng khác không xem được. Nếu không có, ứng dụng sẽ báo “Chưa gửi được” và bạn có thể sao chép góp ý gửi qua Zalo/tin nhắn. Đừng ghi thông tin sức khỏe hay thông tin riêng khác. Mỗi người một lượt chấm, gửi lại sẽ thay lượt cũ.</p>
 <div class="gtt" data-gtt hidden></div>
 <div class="tbmo"><button class="pbtn" data-ggui>Gửi góp ý</button><button class="pbtn ghost" data-gchep hidden>Sao chép góp ý</button></div>
 <div data-gchu-app hidden><h3 style="margin:18px 0 6px">Góp ý đã nhận (chỉ chủ ứng dụng và người có quyền sửa thấy)</h3><div data-gds></div></div>
 </div></div>
 <script>
 (()=>{
-const BAN='1.1',$=s=>G.querySelector(s),G=document.getElementById('gopy'),CHU=['','Không giúp được','Giúp được ít','Tạm được','Hữu ích','Rất hữu ích'];
+const BAN='1.1.1',$=s=>G.querySelector(s),G=document.getElementById('gopy'),CHU=['','Không giúp được','Giúp được ít','Tạm được','Hữu ích','Rất hữu ích'];
 let sao=0,loai='',dangGui=false,nguon='';
 const saoBox=$('.sao');for(let i=1;i<=5;i++){const b=document.createElement('button');b.type='button';b.dataset.gs=i;b.textContent='★';b.setAttribute('role','radio');b.setAttribute('aria-label',i+' sao – '+CHU[i]);saoBox.appendChild(b)}
 const ve=()=>{saoBox.querySelectorAll('button').forEach(b=>{const on=+b.dataset.gs<=sao;b.classList.toggle('on',on);b.setAttribute('aria-checked',String(+b.dataset.gs===sao))});$('.saochu').textContent=sao?sao+'/5 – '+CHU[sao]:'';G.querySelectorAll('[data-gl]').forEach(b=>b.classList.toggle('on',b.dataset.gl===loai))};
