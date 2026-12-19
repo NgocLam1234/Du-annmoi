@@ -1,6 +1,6 @@
 /* Service Worker – THỬ NGHIỆM Web Push "Yên tâm về con". Chạy nền trên điện thoại, kể cả khi app đã đóng. */
 importScripts('config.js');
-var PHIEN_BAN = 'sw-4.7';
+var PHIEN_BAN = 'sw-4.7.1';
 
 self.addEventListener('install', function () { self.skipWaiting(); });
 self.addEventListener('activate', function (e) { e.waitUntil(self.clients.claim()); });
@@ -12,11 +12,19 @@ self.addEventListener('fetch', function (e) {
 
 // Biên nhận: gửi SAU khi đã gọi hiển thị (không bao giờ làm chậm thông báo). Gửi lỗi -> cất vào bộ nhớ đệm,
 // gửi lại ở lần đẩy sau / khi mở app. Biên nhận mang giờ GỐC của điện thoại (lucMay).
-var KHO_BN = 'gdcm-bien-nhan';
+var KHO_BN = 'gdcm-bien-nhan', BN_THU_TOI_DA = 5;
+// v4.7.1 (phản biện ChatGPT 19/12): HTTP 2xx CHƯA đủ – Apps Script có thể trả 200 kèm {ok:false}.
+// Chỉ coi là máy chủ đã lưu khi JSON trả về có ok === true; còn lại (không đọc được, ok:false) = chưa xác nhận.
+function xacNhan(r) {
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json().catch(function () { return null; }).then(function (j) {
+    if (!j || j.ok !== true) throw new Error('khongXacNhan ' + String(j && j.loi || '').slice(0, 30));
+    return j;
+  });
+}
 function guiVe(obj) {
   var key = 'bn-' + (obj.p || '') + '-' + (obj.su || '');
-  return fetch(self.API_URL, { method: 'POST', body: JSON.stringify(obj) }).then(function (r) {
-    if (!r.ok) throw new Error('HTTP ' + r.status);
+  return fetch(self.API_URL, { method: 'POST', body: JSON.stringify(obj) }).then(xacNhan).then(function () {
     if (obj.lenh === 'bienNhan') return ghiSo('bnGui', obj.p, obj.su);
   }).catch(function (e) {
     if (!obj.p) return;
@@ -45,7 +53,15 @@ function guiBienNhanCho() {
       return Promise.all(ks.slice(0, 20).map(function (k) {
         return c.match(k).then(function (r) { return r.json(); }).then(function (obj) {
           obj.guiMuon = 1;
-          return fetch(self.API_URL, { method: 'POST', body: JSON.stringify(obj) }).then(function (r) { if (r.ok) return c.delete(k); });
+          return fetch(self.API_URL, { method: 'POST', body: JSON.stringify(obj) }).then(xacNhan).then(function () {
+            return c.delete(k).then(function () { return ghiSo('bnGui', obj.p, (obj.su || '') + ' muon'); });
+          }, function (e) {
+            // Chưa xác nhận: giữ bản chờ, đếm số lần; quá BN_THU_TOI_DA lần thì bỏ và ghi sổ (không lặp vô hạn).
+            // Thử lại chỉ xảy ra ở lần đẩy sau / lần mở app sau, nên tự giãn cách.
+            obj.lanThu = (Number(obj.lanThu) || 0) + 1;
+            if (obj.lanThu >= BN_THU_TOI_DA) return c.delete(k).then(function () { return ghiSo('bnBo', obj.p, (obj.su || '') + ' ' + String(e && e.message || e).slice(0, 40)); });
+            return c.put(k, new Response(JSON.stringify(obj))).then(function () { return ghiSo('bnLuu', obj.p, (obj.su || '') + ' lan ' + obj.lanThu + ' ' + String(e && e.message || e).slice(0, 30)); });
+          });
         }).catch(function () {});
       }));
     });
