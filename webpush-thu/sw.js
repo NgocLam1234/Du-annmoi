@@ -1,6 +1,6 @@
 /* Service Worker – THỬ NGHIỆM Web Push "Yên tâm về con". Chạy nền trên điện thoại, kể cả khi app đã đóng. */
 importScripts('config.js');
-var PHIEN_BAN = 'sw-4.5';
+var PHIEN_BAN = 'sw-4.7';
 
 self.addEventListener('install', function () { self.skipWaiting(); });
 self.addEventListener('activate', function (e) { e.waitUntil(self.clients.claim()); });
@@ -17,10 +17,27 @@ function guiVe(obj) {
   var key = 'bn-' + (obj.p || '') + '-' + (obj.su || '');
   return fetch(self.API_URL, { method: 'POST', body: JSON.stringify(obj) }).then(function (r) {
     if (!r.ok) throw new Error('HTTP ' + r.status);
-  }).catch(function () {
+    if (obj.lenh === 'bienNhan') return ghiSo('bnGui', obj.p, obj.su);
+  }).catch(function (e) {
     if (!obj.p) return;
-    return caches.open(KHO_BN).then(function (c) { return c.put(key, new Response(JSON.stringify(obj))); }).catch(function () {});
+    return caches.open(KHO_BN).then(function (c) { return c.put(key, new Response(JSON.stringify(obj))); })
+      .then(function () { return ghiSo('bnLuu', obj.p, obj.su + ' ' + String(e && e.message || e).slice(0, 40)); }).catch(function () {});
   });
+}
+
+// v4.7: SỔ CHẶNG (tối đa 50 dòng, trong bộ nhớ đệm của chính SW). App khi mở gửi sổ về máy chủ.
+// Nhờ sổ: "SW không chạy" (không có dòng 'nhan') khác "SW chạy nhưng biên nhận không về" (có 'nhan'/'hien', không có 'bnGui').
+var KHO_SO = 'gdcm-so', SO_TOI_DA = 50, hangSo = Promise.resolve();
+function ghiSo(chang, maPush, chiTiet) {
+  hangSo = hangSo.then(function () {
+    return caches.open(KHO_SO).then(function (c) {
+      return c.match('so.json').then(function (r) { return r ? r.json() : []; }).catch(function () { return []; }).then(function (ds) {
+        ds.push({ l: Date.now(), c: chang, p: maPush || '', k: String(chiTiet || '').slice(0, 100) });
+        return c.put('so.json', new Response(JSON.stringify(ds.slice(-SO_TOI_DA))));
+      });
+    });
+  }).catch(function () {});
+  return hangSo;
 }
 function guiBienNhanCho() {
   return caches.open(KHO_BN).then(function (c) {
@@ -36,28 +53,47 @@ function guiBienNhanCho() {
 }
 self.addEventListener('message', function (e) { if (e.data && e.data.lenh === 'guiBienNhanCho') e.waitUntil(guiBienNhanCho()); });
 
+// Hạn nghiệp vụ: đẩy tới sau 'het' -> thông báo TRUNG TÍNH, không chuông (iPhone vẫn bắt buộc phải hiện một thông báo).
+function quaHan(d, luc) { return !!(d && Number(d.het) > 0 && luc > Number(d.het)); }
+
 self.addEventListener('push', function (event) {
+  var nhanLuc = Date.now();
   var d = null;
   try { d = event.data ? event.data.json() : null; } catch (e) { d = null; }
-  var tieuDe = (d && d.t) || 'Gia đình của mình';
+  var cu = quaHan(d, nhanLuc);
+  var laCanhBao = !!(d && d.l && d.l.indexOf('quagio') === 0);
+  var tieuDe = cu ? 'Gia đình của mình' : ((d && d.t) || 'Gia đình của mình');
   var tuyChon = {
-    body: (d && d.b) || 'Có thông báo mới. Mở app để xem.',
+    body: cu ? 'Có cập nhật cũ, mở app để xem trạng thái hiện tại.' : ((d && d.b) || 'Có thông báo mới. Mở app để xem.'),
     // tag = mã sự kiện: nếu máy chủ phải gửi lại cùng một sự kiện, thông báo mới THAY thông báo cũ, không hiện 2 lần
     tag: (d && d.i) || 'gdcm-chung',
-    // lần GỬI LẠI (g=1) không đổ chuông lại nếu thông báo cũ còn trên máy
-    renotify: !!(d && d.l && d.l.indexOf('quagio') === 0 && !d.g),
-    requireInteraction: !!(d && d.l && d.l.indexOf('quagio') === 0),
+    // lần GỬI LẠI (g=1) không đổ chuông lại; thông báo quá hạn không đổ chuông
+    renotify: !!(laCanhBao && !d.g && !cu),
+    silent: cu,
+    requireInteraction: !!(laCanhBao && !cu),
     icon: 'icon-192.png',
     badge: 'icon-192.png',
     data: { p: d && d.p, r: d && d.r, i: d && d.i, url: self.registration.scope }
   };
+  var bn = function (su, them) {
+    if (!(d && d.p && d.r)) return null;
+    var o = { lenh: 'bienNhan', p: d.p, r: d.r, su: su, sw: PHIEN_BAN, lucMay: Date.now(), nhanLuc: nhanLuc };
+    if (them) for (var k in them) o[k] = them[k];
+    return guiVe(o);
+  };
   // iOS bắt buộc: mỗi lần nhận đẩy PHẢI hiển thị thông báo, nếu không Safari có thể thu hồi quyền.
+  // Ghi sổ 'nhan' song song, KHÔNG chờ: không bao giờ làm chậm việc hiện thông báo.
+  ghiSo('nhan', d && d.p, (d ? 'v' + (d.v || '') + ' g' + (d.g || 0) : 'noi-dung-hong') + (cu ? ' qua-han' : ''));
   var p = self.registration.showNotification(tieuDe, tuyChon).then(function () {
-    var lucMay = Date.now();
-    return Promise.all([
-      d && d.p && d.r ? guiVe({ lenh: 'bienNhan', p: d.p, r: d.r, su: 'hien', sw: PHIEN_BAN, lucMay: lucMay }) : null,
-      guiBienNhanCho()
-    ]);
+    var su = cu ? 'trungTinh' : 'hien';
+    return ghiSo(su, d && d.p).then(function () { return Promise.all([bn(su), guiBienNhanCho()]); });
+  }, function (err) {
+    // showNotification lỗi: KHÔNG im lặng – gửi biên nhận 'hienLoi' để phân biệt với "không tới"; thử hiện thông báo tối giản.
+    var loi = String(err && (err.name || err.message) || err).slice(0, 80);
+    return ghiSo('hienLoi', d && d.p, loi).then(function () {
+      return Promise.all([bn('hienLoi', { loi: loi }),
+        self.registration.showNotification('Gia đình của mình', { body: 'Có thông báo mới. Mở app để xem.', tag: tuyChon.tag }).catch(function () {})]);
+    });
   });
   event.waitUntil(p);
 });

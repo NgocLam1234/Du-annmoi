@@ -41,6 +41,7 @@
 <main>
   <div id="canhBao" class="the an"></div>
   <div id="theMoi" class="the an" style="border:2px solid var(--xanh)"></div>
+  <div id="theKeo" class="the an" style="border:2px solid var(--do)"></div>
 
   <div id="theMa" class="the an">
     <h2>Nhập mã thử nghiệm</h2>
@@ -99,6 +100,7 @@
   if (tham.get('k')) luu.set('gdcm_k', tham.get('k'));
   var K = luu.get('gdcm_k');
   var dkId = luu.get('gdcm_dk');
+  var ck = luu.get('gdcm_ck');      // v4.7: chữ ký máy do máy chủ cấp lúc đăng ký (dùng cho kéo cảnh báo + gửi sổ SW)
   // Định danh cài đặt ngẫu nhiên (không gắn với máy/người): để máy chủ biết đăng ký mới thay đăng ký cũ của chính cài đặt này
   var caiDatId = luu.get('gdcm_cd');
   if (!caiDatId) { caiDatId = Array.from(crypto.getRandomValues(new Uint8Array(16))).map(function (b) { return ('0' + b.toString(16)).slice(-2); }).join(''); luu.set('gdcm_cd', caiDatId); }
@@ -119,7 +121,7 @@
     }).catch(function () {});
   }
 
-  $('chanTrang').textContent = 'Máy: ' + nenTang + (dungRieng ? ' · mở từ Màn hình chính' : ' · mở trong trình duyệt') + ' · trang v4.5';
+  $('chanTrang').textContent = 'Máy: ' + nenTang + (dungRieng ? ' · mở từ Màn hình chính' : ' · mở trong trình duyệt') + ' · trang v4.7';
 
   // ---- Các trường hợp KHÔNG nhận được thông báo: nói rõ cách xử lý ----
   if (trongApp) {
@@ -169,7 +171,7 @@
   function guiDangKy(sub) {
     luu.set('gdcm_tenmay', $('tenMay').value);
     return api('dangKy', { sub: sub.toJSON(), tenMay: $('tenMay').value, nenTang: nenTang, ua: ua, caiDatId: caiDatId }).then(function (r) {
-      if (!r.ok) throw new Error(r.loi); dkId = r.id; luu.set('gdcm_dk', r.id); luuChoSW(); return r;
+      if (!r.ok) throw new Error(r.loi); dkId = r.id; luu.set('gdcm_dk', r.id); if (r.chuKy) { ck = r.chuKy; luu.set('gdcm_ck', ck); } luuChoSW(); keoCanhBao(); guiSoSW(); return r;
     });
   }
 
@@ -244,7 +246,7 @@
       if (!r.ok) throw new Error(r.loi);
       $('dsSK').innerHTML = r.suKien.map(function (e) {
         var p = e.push, muc = p ? dau(p.chapNhan, 'Máy chủ đẩy nhận') + dau(p.swNhan, 'Điện thoại nhận') + dau(p.nguoiThay, 'Người thấy') + (p.bam ? dau(p.bam, 'Đã bấm') : '') +
-          '<br>Trạng thái gửi: ' + p.trangThai + (p.soLan > 1 ? ' (gửi ' + p.soLan + ' lần)' : '') + (p.lyDo ? ' – ' + p.lyDo : '') +
+          '<br>Trạng thái gửi: ' + p.trangThai + (p.soLan > 1 ? ' (gửi ' + p.soLan + ' lần)' : '') + (p.lyDo ? ' – ' + p.lyDo : '') + (p.chang ? '<br>Chặng: ' + p.chang : '') +
           (p.nguoiThay ? '' : '<br><button class="nho phu" data-p="' + p.maPush + '">Tôi đã thấy thông báo này trên màn hình</button>') : 'Không gửi tới máy này (máy chưa đăng ký lúc đó)';
         return '<div class="sk"><b>' + e.tieuDe + '</b>' + e.noiDung + '<div class="muc">' + e.luc + '<br>' + muc + '</div></div>';
       }).join('') || '<div class="mo">Chưa có sự kiện.</div>';
@@ -273,9 +275,45 @@
       var b = $('nutThayMoi'); if (b) b.onclick = function () { b.disabled = true; api('daThay', { maPush: e.push.maPush }).then(function () { b.outerHTML = '<div class="mo">✓ Đã ghi nhận</div>'; taiLichSu(); }); };
     }).catch(function () {});
   }
+  // v4.7: MỞ APP -> KÉO CẢNH BÁO còn hiệu lực mà chưa ai xác nhận thấy (phòng khi thông báo đẩy không tới).
+  // Chỉ máy này (chữ ký máy), 24 giờ; mỗi cảnh báo hiện tối đa 1 lần trong một lần mở; mở app KHÔNG coi là đã đọc.
+  var daHienKeo = {}, dsKeo = [];
+  function keoCanhBao() {
+    if (!dkId || !ck) return Promise.resolve();
+    return api('keoCanhBao', { id: dkId, ck: ck }).then(function (r) {
+      if (!r.ok) return;
+      (r.canhBao || []).forEach(function (c) { if (!daHienKeo[c.maSuKien]) { daHienKeo[c.maSuKien] = 1; dsKeo.push(c); } });
+      if (!dsKeo.length) return;
+      $('theKeo').innerHTML = '<h2>⚠ Cảnh báo còn hiệu lực, chưa có người xác nhận thấy</h2>' + dsKeo.map(function (c) {
+        return '<div class="sk" data-keo="' + c.maSuKien + '"><b>' + c.tieuDe + '</b>' + c.noiDung + '<div class="muc">' + c.luc + '</div>' +
+          (c.xong ? '<div class="mo">✓ Đã ghi nhận</div>' : '<button class="nho" data-keo-thay="' + c.maPush + '">Tôi đã thấy cảnh báo này</button>') + '</div>';
+      }).join('');
+      hien('theKeo', true);
+      Array.prototype.forEach.call(document.querySelectorAll('[data-keo-thay]'), function (b) {
+        b.onclick = function () { b.disabled = true; var mp = b.getAttribute('data-keo-thay'); api('daThay', { maPush: mp }).then(function () { dsKeo.forEach(function (c) { if (c.maPush === mp) c.xong = 1; }); b.outerHTML = '<div class="mo">✓ Đã ghi nhận</div>'; taiLichSu(); }); };
+      });
+    }).catch(function () {});
+  }
+  // v4.7: gửi sổ chặng của Service Worker về máy chủ (để phân biệt "SW không chạy" với "biên nhận không về").
+  function guiSoSW() {
+    if (!dkId || !ck || !('caches' in window)) return Promise.resolve();
+    return caches.open('gdcm-so').then(function (c) {
+      return c.match('so.json').then(function (r) { return r ? r.json() : []; }).then(function (ds) {
+        if (!ds.length) return;
+        return api('soSW', { id: dkId, ck: ck, dong: ds }).then(function (kq) {
+          if (!kq.ok) return;
+          var da = {}; ds.forEach(function (x) { da[x.l + '|' + x.c + '|' + x.p] = 1; });
+          return c.match('so.json').then(function (r) { return r ? r.json() : []; }).then(function (moi) {
+            return c.put('so.json', new Response(JSON.stringify(moi.filter(function (x) { return !da[x.l + '|' + x.c + '|' + x.p]; }))));
+          });
+        });
+      });
+    }).catch(function () {});
+  }
   navigator.serviceWorker.addEventListener('message', function (ev) { if (ev.data && ev.data.mo) { moSK = ev.data.mo; hienThongBaoVuaBam(); taiLichSu(); } });
   hienThongBaoVuaBam();
-  document.addEventListener('visibilitychange', function () { if (!document.hidden) { taiLichSu(); capNhatQuyen(); } });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) { taiLichSu(); capNhatQuyen(); keoCanhBao(); guiSoSW(); } });
+  keoCanhBao(); guiSoSW();
 
   // Mở app: nếu đã cho phép, đồng bộ lại đăng ký với máy chủ (iPhone đôi khi đổi đăng ký sau cập nhật).
   capNhatQuyen().then(function (sub) {

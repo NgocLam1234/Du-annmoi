@@ -26,7 +26,11 @@ var CHO_THU_LAI_GIAY = [60, 120, 300, 600];
 var KET_DANG_GUI_GIAY = 180;           // DANG_GUI quá 3 phút (bị ngắt giữa chừng) -> gửi lại; điện thoại tự gộp theo tag
 var DOC_TOI_DA = 400;                  // chỉ đọc tối đa 400 dòng cuối của các trang sự kiện / push (không quét cả bảng)
 var TTL_GIAY = { thu: 600, den: 3600, ve: 3600, quagio_den: 7200, quagio_ve: 7200, pilot: 1800 };
-var GUI_LAI_KHONG_BIEN_NHAN_PHUT = 3;   // cảnh báo quá giờ: 201 mà 3 phút chưa có biên nhận -> gửi lại ĐÚNG 1 lần (cùng tag)
+var GUI_LAI_KHONG_BIEN_NHAN_PHUT = 3;
+// v4.7 (sau pilot 14/12): HẠN HIỆU LỰC NGHIỆP VỤ (khác TTL của Apple): quá hạn này điện thoại chỉ hiện thông báo trung tính, không chuông.
+var HIEU_LUC_PHUT = { thu: 10, den: 120, ve: 120, quagio_den: 360, quagio_ve: 360, pilot: 30 };
+var KEO_GIO = 24;                       // API kéo cảnh báo khi mở app: chỉ xét 24 giờ gần nhất
+var SO_SW_TOI_DA = 50;                  // sổ chặng của Service Worker: tối đa 50 dòng mỗi lần gửi   // cảnh báo quá giờ: 201 mà 3 phút chưa có biên nhận -> gửi lại ĐÚNG 1 lần (cùng tag)
 // PILOT (đo độ tin cậy): tắt mặc định. Bật bằng cách điền thời gian (giờ VN) rồi đẩy mã lên – máy chủ tự cập nhật.
 var PILOT = { batDau: '2026-12-14T08:00', ketThuc: '2026-12-14T21:00', moiPhut: 60, tuGio: 8, denGio: 21, dichDangKy: ['DKF57BDE'] };   // chủ dự án duyệt trong chat 13/12 12:29: 1 ngày, chỉ iPhone DKF57BDE
 // CHỐT PHÊ DUYỆT (fail-closed): pilot CHỈ chạy khi Script Property PILOT_DUYET = 'DUYET|<batDau>|<ketThuc>|<id1,id2>' khớp ĐÚNG cấu hình trên.
@@ -36,7 +40,9 @@ var T = {
   con: ['P_Con', ['ma', 'ten', 'hanDen', 'hanVe']],
   sk:  ['P_SuKien', ['maSuKien', 'ngay', 'ma', 'loai', 'luc', 'muonPhut', 'maLanBam', 'tieuDe', 'noiDung']],
   dk:  ['P_DangKy', ['id', 'endpoint', 'p256dh', 'auth', 'tenMay', 'nenTang', 'trangThai', 'taoLuc', 'capNhat', 'trinhDuyet', 'caiDatId', 'hienChiTiet']],
-  pu:  ['P_Push', ['maPush', 'maSuKien', 'dangKyId', 'trangThai', 'soLan', 'thuLaiLuc', 'maHTTP', 'lyDo', 'chapNhanLuc', 'swNhanLuc', 'bamLuc', 'nguoiThayLuc', 'taoLuc', 'capNhat', 'lanGuiCuoiLuc', 'msGui', 'guiLaiBN', 'swLucMay']],
+  pu:  ['P_Push', ['maPush', 'maSuKien', 'dangKyId', 'trangThai', 'soLan', 'thuLaiLuc', 'maHTTP', 'lyDo', 'chapNhanLuc', 'swNhanLuc', 'bamLuc', 'nguoiThayLuc', 'taoLuc', 'capNhat', 'lanGuiCuoiLuc', 'msGui', 'guiLaiBN', 'swLucMay',
+                   'swKetQua', 'swLoi', 'swNhanPushLucMay', 'swLoiLuc']],   // v4.7: kết quả hiển thị của SW (hien | hienLoi | trungTinh), lỗi, giờ SW nhận đẩy
+  sw:  ['P_NhatKySW', ['luc', 'dangKyId', 'lucMay', 'chang', 'maPush', 'chiTiet']],
   nk:  ['P_NhatKy', ['luc', 'nguon', 'thoiGian_ms', 'chiTiet', 'loi']]
 };
 var P = {}; T.pu[1].forEach(function (c, i) { P[c] = i; });
@@ -132,6 +138,9 @@ function trangThai_() {
 function xuLyApi_(q) {
   var pr = PropertiesService.getScriptProperties();
   if (q.lenh === 'bienNhan') return bienNhan_(q);                 // từ Service Worker: xác thực bằng mã biên nhận riêng từng thông báo
+  // v4.7: hai lệnh xác thực bằng CHỮ KÝ MÁY do máy chủ cấp lúc đăng ký (không dùng mã thử nghiệm trong đường dẫn)
+  if (q.lenh === 'keoCanhBao') return keoCanhBao_(q);
+  if (q.lenh === 'soSW') return soSW_(q);
   if (!q.k || q.k !== pr.getProperty('KHOA_THU')) return { ok: false, loi: 'Sai mã thử nghiệm' };
   switch (q.lenh) {
     case 'khoaCongKhai': var pub = layKhoaCongKhaiVapid(); return pub ? { ok: true, khoa: pub } : { ok: false, loi: 'Máy chủ chưa có khóa VAPID' };
@@ -183,7 +192,7 @@ function dangKy_(q) {
           s.getRange(j + 1, D.capNhat + 1).setValue(now); s.getRange(j + 1, D.trangThai + 1).setValue('THAY_THE'); thay++;
         }
     }
-    return { ok: true, id: id, moi: moi, thayThe: thay };
+    return { ok: true, id: id, moi: moi, thayThe: thay, chuKy: chuKyMay_(id) };
   });
 }
 function huyDangKy_(q) {
@@ -252,7 +261,7 @@ function lichSu_(q) {
     var p = theoSK[e.maSuKien] || {};
     return { maSuKien: e.maSuKien, loai: e.loai, luc: fmt_(e.luc), tieuDe: e.tieuDe, noiDung: e.noiDung,
              push: p.maPush ? { maPush: p.maPush, trangThai: p.trangThai, soLan: p.soLan, chapNhan: fmtOr_(p.chapNhanLuc), swNhan: fmtOr_(p.swNhanLuc),
-                                bam: fmtOr_(p.bamLuc), nguoiThay: fmtOr_(p.nguoiThayLuc), lyDo: p.lyDo } : null };
+                                bam: fmtOr_(p.bamLuc), nguoiThay: fmtOr_(p.nguoiThayLuc), lyDo: p.lyDo, chang: phanLoaiChang_(p) } : null };
   }) };
 }
 /** Người cầm máy xác nhận: "Tôi đã thấy thông báo này trên màn hình". */
@@ -273,8 +282,84 @@ function bienNhan_(q) {
       if (lm > 0 && Math.abs(lm - NOW_().getTime()) < 7 * 86400000) { damBaoTieuDe_('pu'); s.getRange(row, P.swLucMay + 1).setValue(new Date(lm)); }
     }
     if (q.su === 'bam' && !r[P.bamLuc]) s.getRange(row, P.bamLuc + 1).setValue(NOW_());
+    // v4.7: kết quả hiển thị tách bạch. 'hienLoi' = SW CÓ nhận đẩy nhưng showNotification lỗi (KHÔNG phải "không tới").
+    // 'trungTinh' = tới sau hạn nghiệp vụ, đã hiện thông báo trung tính không chuông.
+    if (q.su === 'hien' || q.su === 'hienLoi' || q.su === 'trungTinh') {
+      damBaoTieuDe_('pu');
+      var cu = String(r[P.swKetQua] || '');
+      if (!cu || (cu === 'hienLoi' && q.su !== 'hienLoi')) s.getRange(row, P.swKetQua + 1).setValue(q.su);
+      if (q.su === 'hienLoi') { s.getRange(row, P.swLoi + 1).setValue(String(q.loi || '').slice(0, 120)); if (!r[P.swLoiLuc]) s.getRange(row, P.swLoiLuc + 1).setValue(NOW_()); }
+      if (q.su === 'trungTinh' && !r[P.swNhanLuc]) {
+        s.getRange(row, P.swNhanLuc + 1).setValue(NOW_());
+        var lm2 = Number(q.lucMay); if (lm2 > 0 && Math.abs(lm2 - NOW_().getTime()) < 7 * 86400000) s.getRange(row, P.swLucMay + 1).setValue(new Date(lm2));
+      }
+      var nl = Number(q.nhanLuc);
+      if (nl > 0 && Math.abs(nl - NOW_().getTime()) < 7 * 86400000 && !r[P.swNhanPushLucMay]) s.getRange(row, P.swNhanPushLucMay + 1).setValue(new Date(nl));
+    }
     // Biên nhận có thể đến TRƯỚC khi máy chủ kịp ghi "đã chấp nhận" (lệnh gửi đang chạy) – không đổi trạng thái gửi ở đây.
     return { ok: true };
+  });
+}
+
+/* ============================ v4.7: CHẶNG, HẠN NGHIỆP VỤ, KÉO CẢNH BÁO ============================ */
+/** Hạn hiệu lực nghiệp vụ của sự kiện (ms). Không có giờ sự kiện -> tính từ bây giờ. */
+function hetHan_(e) {
+  var t = e && e.luc ? new Date(e.luc).getTime() : NOW_().getTime();
+  return t + (HIEU_LUC_PHUT[e && e.loai] || 60) * 60000;
+}
+/** Diễn giải trung thực một dòng P_Push theo chặng. Thiếu biên nhận KHÔNG được ghi là "Apple/APNs không giao". */
+function phanLoaiChang_(p) {
+  if (p.swKetQua === 'hienLoi') return 'SW đã nhận đẩy nhưng hiển thị lỗi' + (p.swLoi ? ' (' + p.swLoi + ')' : '');
+  if (p.swKetQua === 'trungTinh') return 'SW đã nhận sau hạn – hiện thông báo trung tính';
+  if (p.swNhanLuc) return 'SW đã nhận và hiển thị';
+  if (p.chapNhanLuc) return 'thiếu biên nhận – chưa rõ chặng';
+  if (p.trangThai === 'THU_LAI' || p.trangThai === 'DANG_GUI' || p.trangThai === 'CHO_GUI') return 'đang gửi';
+  return 'chưa được máy chủ đẩy nhận';
+}
+/** Chữ ký máy: HMAC(bí mật, 'may|' + id) – cấp lúc đăng ký, chỉ dùng cho đúng máy đó. */
+function chuKyMay_(id) {
+  var bm = PropertiesService.getScriptProperties().getProperty('BI_MAT_BIEN_NHAN') || '';
+  return Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature('may|' + id, bm)).replace(/=+$/, '').slice(0, 32);
+}
+function xacThucMay_(q) {
+  var id = String(q.id || ''), ck = String(q.ck || '');
+  if (!/^DK[0-9A-F]{6}$/.test(id) || !ck || ck !== chuKyMay_(id)) return null;
+  var may = rows_('dk').filter(function (d) { return d.id === id; })[0];
+  return may && may.trangThai === 'HOAT_DONG' ? may : null;
+}
+/** Sự kiện quá giờ đã được giải quyết tại nguồn: con đã xác nhận cùng ngày/loại/lượt. */
+function daGiaiQuyet_(maSK, skTheoMa) {
+  var m = /^QG-(\d{4}-\d{2}-\d{2})-([^-]+)-(den|ve)(-L\d+)$/.exec(maSK);
+  return !!(m && skTheoMa['XN-' + m[1] + '-' + m[2] + '-' + m[3] + m[4]]);
+}
+/** MỞ APP -> KÉO CẢNH BÁO: chỉ đúng máy (chữ ký), 24 giờ, chỉ khi conHieuLuc VÀ chuaNguoiThay. Không ghi gì (mở app ≠ đã đọc). */
+function keoCanhBao_(q) {
+  var may = xacThucMay_(q);
+  if (!may) return { ok: false, loi: 'Không xác thực được máy' };
+  var now = NOW_().getTime(), sk = {}; docCuoi_('sk').forEach(function (e) { sk[e.maSuKien] = e; });
+  var ds = docCuoi_('pu').filter(function (p) {
+    var e = sk[p.maSuKien];
+    if (p.dangKyId !== may.id || !e || String(e.loai).indexOf('quagio') !== 0) return false;
+    var luc = new Date(e.luc).getTime();
+    if (!(now - luc <= KEO_GIO * 3600000)) return false;
+    if (p.nguoiThayLuc) return false;                                   // chuaNguoiThay
+    if (now > hetHan_(e) || daGiaiQuyet_(p.maSuKien, sk)) return false;  // conHieuLuc
+    return true;
+  }).map(function (p) { var e = sk[p.maSuKien]; return { maSuKien: e.maSuKien, maPush: p.maPush, tieuDe: e.tieuDe, noiDung: e.noiDung, luc: fmt_(e.luc) }; });
+  return { ok: true, canhBao: ds };
+}
+/** Sổ chặng của SW (app gửi khi mở). Xác thực bằng chữ ký máy. Chỉ ghi dòng hợp lệ, tối đa SO_SW_TOI_DA. */
+function soSW_(q) {
+  var may = xacThucMay_(q);
+  if (!may) return { ok: false, loi: 'Không xác thực được máy' };
+  var dong = (Array.isArray(q.dong) ? q.dong : []).slice(0, SO_SW_TOI_DA).filter(function (d) { return d && /^[a-zA-Z]{2,12}$/.test(String(d.c || '')); });
+  if (!dong.length) return { ok: true, ghi: 0 };
+  return khoa_(function () {
+    var s = sh_('sw'), now = NOW_();
+    dong.forEach(function (d) {
+      var lm = Number(d.l); s.appendRow([now, may.id, lm > 0 ? new Date(lm) : '', String(d.c), String(d.p || '').slice(0, 80), String(d.k || '').slice(0, 120)]);
+    });
+    return { ok: true, ghi: dong.length };
   });
 }
 
@@ -332,7 +417,7 @@ function xuLyHangDoi_(loc) {
       var e = sk[w.maSuKien] || { loai: 'thu', tieuDe: 'Gia đình của mình', noiDung: 'Có thông báo mới' };
       var nd = noiDungHienThi_(e, w.may);
       var noiDung = JSON.stringify({ v: 2, i: w.maSuKien, p: w.maPush, r: maBienNhan_(w.maPush), l: e.loai,
-                                     t: nd.t, b: nd.b, n: w.lan, g: w.guiLai ? 1 : 0 });
+                                     t: nd.t, b: nd.b, n: w.lan, g: w.guiLai ? 1 : 0, het: hetHan_(e) });
       var req = WP.buildRequest({ endpoint: w.may.endpoint, keys: { p256dh: w.may.p256dh, auth: w.may.auth } }, noiDung, vapid,
                                 { payload: true, ttl: TTL_GIAY[e.loai] || 3600, urgency: 'high' });
       req.url = w.may.endpoint;
@@ -518,6 +603,7 @@ function xemKetQua() {
       ' | SW nhận+hiển thị ' + ds.filter(function (p) { return p.swNhanLuc; }).length +
       ' | người xác nhận thấy ' + ds.filter(function (p) { return p.nguoiThayLuc; }).length +
       ' | bấm ' + ds.filter(function (p) { return p.bamLuc; }).length +
+      ' | chặng: ' + JSON.stringify(ds.reduce(function (a, p) { var c = phanLoaiChang_(p); a[c] = (a[c] || 0) + 1; return a; }, {})) +
       ' | trễ sự kiện→điện thoại (giây) trung vị ' + (tre.length ? tre[Math.floor(tre.length / 2)] : '-') + ', lớn nhất ' + (tre.length ? tre[tre.length - 1] : '-'));
   });
   var nk = docCuoi_('nk', 400).filter(function (x) { return x.nguon === 'hen-gio'; }), ms = nk.map(function (x) { return Number(x.thoiGian_ms) || 0; }).sort(function (a, b) { return a - b; });
