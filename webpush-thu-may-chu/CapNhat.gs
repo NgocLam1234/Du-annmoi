@@ -65,6 +65,8 @@ function tuCapNhat(epKiem) {
     kq.loi = String(e && e.message || e);
   } finally {
     try { ghiNhatKy_('tu-cap-nhat', Date.now() - bd, kq.capNhat ? 'cập nhật lên ' + kq.phienBanMoi : '', kq.loi || ''); } catch (e2) {}
+    // Buổi thử chức năng: tự bật/tắt hẹn giờ theo BUOI_THU trong Code.gs (lỗi ở đây KHÔNG ảnh hưởng tự cập nhật).
+    try { if (!kq.capNhat && typeof tuDongBuoiThu === 'function') kq.buoiThu = tuDongBuoiThu(); } catch (e3) { try { ghiNhatKy_('buoi-thu', 0, '', String(e3 && e3.message || e3)); } catch (e4) {} }
   }
   return kq;
 }

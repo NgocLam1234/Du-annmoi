@@ -35,6 +35,11 @@ var SO_SW_TOI_DA = 50;                  // sổ chặng của Service Worker: t�
 var PILOT = { batDau: '2026-12-14T08:00', ketThuc: '2026-12-14T21:00', moiPhut: 60, tuGio: 8, denGio: 21, dichDangKy: ['DKF57BDE'] };   // chủ dự án duyệt trong chat 13/12 12:29: 1 ngày, chỉ iPhone DKF57BDE
 // CHỐT PHÊ DUYỆT (fail-closed): pilot CHỈ chạy khi Script Property PILOT_DUYET = 'DUYET|<batDau>|<ketThuc>|<id1,id2>' khớp ĐÚNG cấu hình trên.
 // Chỉ CHỦ DỰ ÁN tự tạo thuộc tính này trong Cài đặt dự án Apps Script. Mã nguồn / tự cập nhật KHÔNG BAO GIỜ ghi PILOT_DUYET.
+// BUỔI THỬ CHỨC NĂNG (KHÔNG phải pilot) – chủ dự án duyệt trong chat ngày 20/12 (khung giờ, đích, số thông báo tối đa ghi ở đây).
+// Máy chủ TỰ bật hẹn giờ khi tới giờ (qua bộ tự cập nhật 10 phút) sau khi KIỂM TRƯỚC đạt; TỰ tắt khi hết giờ. Không cần mở máy tính.
+// Trong khung giờ: CHỈ máy trong `dich` nhận; tối đa `toiDa` thông báo; vượt -> không gửi thêm. Để trống batDau/ketThuc = TẮT.
+var BUOI_THU = { batDau: '', ketThuc: '', dich: ['DKF57BDE'], toiDa: 20 };
+var BUOI_THU_TOI_DA_GIO = 3;
 
 var T = {
   con: ['P_Con', ['ma', 'ten', 'hanDen', 'hanVe']],
@@ -125,6 +130,8 @@ function trangThai_() {
   L.push('Chốt duyệt (PILOT_DUYET) = ' + (cd === null ? 'CHƯA CÓ' : cd === can ? 'CÓ – KHỚP' : 'CÓ – KHÔNG KHỚP'));
   L.push('Chuỗi chốt cần tạo (chủ dự án tự tạo): ' + can);
   L.push('Pilot được phép chạy ngay bây giờ: ' + (pilotDangChay_(NOW_()) ? 'CÓ' : 'KHÔNG'));
+  L.push('Buổi thử: ' + (BUOI_THU.batDau ? BUOI_THU.batDau + ' → ' + BUOI_THU.ketThuc + ', chỉ ' + BUOI_THU.dich.join(',') + ', tối đa ' + BUOI_THU.toiDa + ' thông báo' + (buoiThuHopLe_() ? '' : ' – CẤU HÌNH SAI, không chạy') : 'TẮT'));
+  L.push('Buổi thử – kiểm trước: ' + (pr.getProperty('BT_KIEM_TRUOC') || '(chưa chạy)') + ' · đã bật: ' + (pr.getProperty('BT_DA_BAT') === (BUOI_THU.batDau ? khoaBuoiThu_() : '-') ? 'CÓ' : 'CHƯA'));
   L.push('Bộ hẹn giờ: ' + (ScriptApp.getProjectTriggers().map(function (t) { return t.getHandlerFunction(); }).join(', ') || '(không có)'));
   try {
     var dk = rows_('dk'), id = (PILOT.dichDangKy || [])[0];
@@ -366,12 +373,15 @@ function soSW_(q) {
 /* ============================ HÀNG ĐỢI PUSH ============================ */
 /** Xếp 1 thông báo cho mỗi máy đang hoạt động (hoặc chỉ các máy trong chiMay). Gọi TRONG khóa. */
 function xepHangPush_(ev, chiMay) {
-  var may = rows_('dk').filter(function (d) { return d.trangThai === 'HOAT_DONG' && (!chiMay || chiMay.indexOf(d.id) >= 0); });
-  var co = {}; docCuoi_('pu').forEach(function (r) { co[r.maPush] = 1; });
+  var bt = buoiThuDangChay_(NOW_());
+  var may = rows_('dk').filter(function (d) { return d.trangThai === 'HOAT_DONG' && (!chiMay || chiMay.indexOf(d.id) >= 0) && (!bt || BUOI_THU.dich.indexOf(d.id) >= 0); });
+  var pus = docCuoi_('pu'), co = {}; pus.forEach(function (r) { co[r.maPush] = 1; });
+  var daGui = bt ? pus.filter(function (r) { return new Date(r.taoLuc).getTime() >= gioVN_(BUOI_THU.batDau); }).length : 0;
   var s = sh_('pu'), now = NOW_(), n = 0;
   may.forEach(function (d) {
     var maPush = ev.maSuKien + '#' + d.id;
     if (co[maPush]) return;
+    if (bt && daGui + n >= BUOI_THU.toiDa) { ghiNhatKy_('buoi-thu', 0, 'ĐỦ ' + BUOI_THU.toiDa + ' thông báo – không gửi thêm: ' + maPush, ''); return; }
     s.appendRow([maPush, ev.maSuKien, d.id, 'CHO_GUI', 0, '', '', '', '', '', '', '', now, now, '', '']);
     n++;
   });
@@ -549,6 +559,60 @@ function guiLaiKhongBienNhan_() {
       n++;
     }
     return n;
+  });
+}
+
+/* ============================ BUỔI THỬ CHỨC NĂNG (tự bật – tự tắt) ============================ */
+function buoiThuHopLe_() {
+  var a = gioVN_(BUOI_THU.batDau), b = gioVN_(BUOI_THU.ketThuc);
+  return !!(BUOI_THU.dich && BUOI_THU.dich.length && BUOI_THU.toiDa > 0 && a && b && b > a && b - a <= BUOI_THU_TOI_DA_GIO * 3600000);
+}
+function buoiThuDangChay_(now) {
+  if (!buoiThuHopLe_()) return false;
+  var t = now.getTime(); return t >= gioVN_(BUOI_THU.batDau) && t < gioVN_(BUOI_THU.ketThuc);
+}
+function khoaBuoiThu_() { return BUOI_THU.batDau + '|' + BUOI_THU.ketThuc + '|' + BUOI_THU.dich.slice().sort().join(','); }
+/** Gọi mỗi 10 phút từ tuCapNhat (CapNhat.gs). Trong khung giờ: KIỂM TRƯỚC rồi mới bật hẹn giờ (1 lần). Hết giờ: tắt. */
+function tuDongBuoiThu() {
+  var pr = PropertiesService.getScriptProperties(), now = NOW_(), coHenGio = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'kiemTraPush'; });
+  if (buoiThuHopLe_() && now.getTime() >= gioVN_(BUOI_THU.ketThuc)) {
+    if (coHenGio && pr.getProperty('BT_DA_BAT') === khoaBuoiThu_()) { dungThuNghiem(); ghiNhatKy_('buoi-thu', 0, 'Hết giờ ' + BUOI_THU.ketThuc + ' – đã tắt hẹn giờ', ''); return 'tat'; }
+    return '';
+  }
+  if (!buoiThuDangChay_(now) || pr.getProperty('BT_DA_BAT') === khoaBuoiThu_()) return '';
+  var kq = kiemTruocBuoiThu_();
+  pr.setProperty('BT_KIEM_TRUOC', fmt_(now) + ' ' + kq.ketQua + ': ' + kq.chiTiet.join('; ').slice(0, 400));
+  if (kq.ketQua !== 'ĐẠT') { ghiNhatKy_('buoi-thu', 0, '', 'KIỂM TRƯỚC KHÔNG ĐẠT – không bật: ' + kq.chiTiet.join('; ')); return 'khong'; }
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'kiemTraPush' || t.getHandlerFunction() === 'kiemTraQuaGio') ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('kiemTraPush').timeBased().everyMinutes(PHUT_KIEM_TRA).create();
+  pr.setProperty('TAT_LUC', String(gioVN_(BUOI_THU.ketThuc)));      // tự tắt ĐÚNG giờ kết thúc (không phải 72 giờ)
+  pr.setProperty('BT_DA_BAT', khoaBuoiThu_());
+  ghiNhatKy_('buoi-thu', 0, 'Đã bật hẹn giờ ' + BUOI_THU.batDau + ' → ' + BUOI_THU.ketThuc + ', chỉ ' + BUOI_THU.dich.join(',') + ', tối đa ' + BUOI_THU.toiDa, '');
+  return 'bat';
+}
+/** Khóa an toàn (phản biện ChatGPT 20/12): không pilot; đích còn hoạt động; vô hiệu hạn giả + hàng đợi cũ (ghi lại, KHÔNG xóa lịch sử). */
+function kiemTruocBuoiThu_() {
+  var pr = PropertiesService.getScriptProperties(), ct = [];
+  if (pr.getProperty('PILOT_DUYET') !== null) return { ketQua: 'KHÔNG ĐẠT', chiTiet: ['đang có PILOT_DUYET'] };
+  var dk = rows_('dk'), hd = dk.filter(function (d) { return d.trangThai === 'HOAT_DONG' && BUOI_THU.dich.indexOf(d.id) >= 0; });
+  if (hd.length !== BUOI_THU.dich.length) return { ketQua: 'KHÔNG ĐẠT', chiTiet: ['máy đích không ở trạng thái HOẠT ĐỘNG'] };
+  return khoa_(function () {
+    var s = sh_('con'), v = s.getDataRange().getValues(), boHan = [];
+    for (var i = 1; i < v.length; i++) {
+      if (v[i][2] || v[i][3]) { boHan.push(v[i][0] + '(' + hm2_(v[i][2]) + '/' + hm2_(v[i][3]) + ')'); s.getRange(i + 1, 3, 1, 2).setValues([['', '']]); }
+    }
+    ct.push('bỏ hạn giả: ' + (boHan.join(',') || 'không có'));
+    var p = sh_('pu'), last = p.getLastRow(), from = Math.max(2, last - DOC_TOI_DA + 1), huy = 0;
+    if (last >= 2) {
+      var pv = p.getRange(from, 1, last - from + 1, T.pu[1].length).getValues();
+      for (var j = 0; j < pv.length; j++) {
+        var tt = String(pv[j][P.trangThai]);
+        if (tt === 'CHO_GUI' || tt === 'THU_LAI' || tt === 'DANG_GUI') { datPush_(p, from + j, { lyDo: 'Hủy trước buổi thử ' + BUOI_THU.batDau, capNhat: NOW_(), trangThai: 'HUY_TRUOC_THU' }); huy++; }
+      }
+    }
+    ct.push('hủy hàng đợi cũ: ' + huy);
+    ct.push('máy hoạt động: ' + dk.filter(function (d) { return d.trangThai === 'HOAT_DONG'; }).length + ', đích: ' + BUOI_THU.dich.join(','));
+    return { ketQua: 'ĐẠT', chiTiet: ct };
   });
 }
 
