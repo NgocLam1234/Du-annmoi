@@ -1,5 +1,5 @@
 {
- "phienBan": "20261220033354",
+ "phienBan": "20261220042117",
  "tep": [
   {
    "tep": "appsscript.json",
@@ -11,7 +11,7 @@
   },
   {
    "tep": "Code.gs",
-   "sha256": "86a51f07fa186f05eadfa0d113f94cf31ba62f3b65b8bac38b46661ad0d5887b"
+   "sha256": "415f05f6ae761904bcb53b6aa11d59022768a6b1cf8d20e08a1bbe0dd01e5aba"
   },
   {
    "tep": "WebPush.gs",
