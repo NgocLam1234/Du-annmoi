@@ -38,7 +38,7 @@ var PILOT = { batDau: '2026-12-14T08:00', ketThuc: '2026-12-14T21:00', moiPhut: 
 // BUỔI THỬ CHỨC NĂNG (KHÔNG phải pilot) – chủ dự án duyệt trong chat ngày 20/12 (khung giờ, đích, số thông báo tối đa ghi ở đây).
 // Máy chủ TỰ bật hẹn giờ khi tới giờ (qua bộ tự cập nhật 10 phút) sau khi KIỂM TRƯỚC đạt; TỰ tắt khi hết giờ. Không cần mở máy tính.
 // Trong khung giờ: CHỈ máy trong `dich` nhận; tối đa `toiDa` thông báo; vượt -> không gửi thêm. Để trống batDau/ketThuc = TẮT.
-var BUOI_THU = { batDau: '', ketThuc: '', dich: ['DKF57BDE'], toiDa: 20 };   // 20/12 ~20:00: TẮT – chủ dự án dừng dự án (hủy buổi thử PA1). Không tự bật lại.
+var BUOI_THU = { batDau: '2026-12-21T20:30', ketThuc: '2026-12-21T21:00', dich: ['DKF57BDE'], toiDa: 10 };   // chủ dự án chọn PA1 (21/12 07:16) + giờ "Tối nay 8h30" (21/12 ~17:35): 20:30–21:00, chỉ DKF57BDE, tối đa 10 thông báo + 10 lần gửi, tự tắt
 // toiDa giới hạn CẢ HAI: số thông báo (dòng Push) VÀ tổng số lần gửi ra mạng trong buổi (gồm gửi lại).
 var BT_CHO_SAU_DUNG_PHUT = 7;          // Apps Script chạy tối đa 6 phút: sau 7 phút kể từ lúc dừng hẹn giờ cũ, không lượt cũ nào còn chạy
 var BUOI_THU_TOI_DA_GIO = 3;
