@@ -1,6 +1,6 @@
 {
-  "name": "Thử thông báo – Gia đình của mình",
-  "short_name": "Thử TB",
+  "name": "Yên tâm về con – Gia đình của mình",
+  "short_name": "Yên tâm",
   "scope": "./",
   "display": "standalone",
   "background_color": "#f4f7fa",

@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
-<title>Thử thông báo – Gia đình của mình</title>
+<title>Yên tâm về con – Gia đình của mình</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Thử TB">
+<meta name="apple-mobile-web-app-title" content="Yên tâm">
 <meta name="theme-color" content="#1f5f8b">
 <style>
   :root { --xanh:#1f5f8b; --nen:#f4f7fa; --chu:#13233a; --mo:#5b6b7f; --do:#c0392b; --la:#1e8449; }
@@ -34,25 +34,38 @@
   .sk b { display:block; } .muc { font-size:13px; color:var(--mo); }
   .muc span { display:inline-block; margin-right:8px; } .ok { color:var(--la); } .chua { color:#a0a8b2; }
   .an { display:none; }
+  .to { font-size:22px; padding:26px 14px; border-radius:16px; }
+  .con-o { border-top:1px solid #edf0f3; padding:10px 0; }
+  .ngay label { display:inline-block; margin:2px 6px 2px 0; font-size:14px; } .ngay input { width:auto; margin:0 2px 0 0; }
+  .link { font-size:13px; word-break:break-all; background:#f4f7fa; padding:6px; border-radius:6px; }
 </style>
 </head>
 <body>
-<header><b>Thử thông báo – Yên tâm về con</b><small>BẢN THỬ NGHIỆM – dữ liệu giả, không phải app thật</small></header>
+<header><b>Yên tâm về con</b><small id="phuDe">BẢN DÙNG THỬ – thông báo có thể chậm hoặc không tới. Không thay thế việc gọi điện cho con.</small></header>
 <main>
   <div id="canhBao" class="the an"></div>
   <div id="theMoi" class="the an" style="border:2px solid var(--xanh)"></div>
   <div id="theKeo" class="the an" style="border:2px solid var(--do)"></div>
 
   <div id="theMa" class="the an">
-    <h2>Nhập mã thử nghiệm</h2>
+    <h2>Nhập mã gia đình</h2>
+    <div class="mo">Mở đúng đường link được gửi cho anh/chị, hoặc dán mã vào đây.</div>
     <input id="oMa" placeholder="Mã do người phụ trách gửi" autocomplete="off">
     <button id="nutMa">Lưu mã</button>
+  </div>
+
+  <div id="theQuanTri" class="the an" style="border:2px solid var(--la)">
+    <h2>Quản lý gia đình dùng thử</h2>
+    <div class="mo" id="ttQuanTri"></div>
+    <input id="tenGDMoi" placeholder="Tên gia đình (ví dụ: Nhà chị Hoa)" maxlength="40">
+    <button id="nutTaoGD">Tạo gia đình (2 link: bố mẹ + con)</button>
+    <div id="dsGD"></div>
   </div>
 
   <div id="theCaiDat" class="the an">
     <h2>1. Bật thông báo trên máy này</h2>
     <div id="ttQuyen" class="tt cho">Đang kiểm tra…</div>
-    <input id="tenMay" placeholder="Tên máy (ví dụ: iPhone anh Lam)">
+    <input id="tenMay" placeholder="Tên máy (ví dụ: iPhone của mẹ)">
     <button id="nutBat">Bật thông báo</button>
     <button id="nutThu" class="phu" disabled>Gửi 1 thông báo thử tới máy này</button>
     <label class="mo" style="display:block;margin-top:8px"><input type="checkbox" id="chiTiet" style="width:auto"> Hiện chi tiết (tên bé, giờ) trên màn hình khóa. Mặc định TẮT để giữ riêng tư – chỉ hiện "Có cảnh báo, mở app để xem".</label>
@@ -74,6 +87,34 @@
     <div id="kqHan" class="mo"></div>
   </div>
 
+  <div id="theConBam" class="the an">
+    <h2 id="chaoCon">Con báo bố mẹ</h2>
+    <select id="chonConBam"></select>
+    <button class="to" data-loai2="den">🏫 Con đã đến trường</button>
+    <button class="to" data-loai2="ve">🏠 Con đã về nhà</button>
+    <div id="kqConBam" class="tt cho an"></div>
+    <div class="mo" style="margin-top:8px">Mỗi lần đến trường / về nhà con bấm 1 lần. Bấm nhầm thì không sao, bấm lại không gửi thêm.</div>
+  </div>
+
+  <div id="theConToi" class="the an">
+    <h2>2. Con của tôi</h2>
+    <div class="mo">Nhập tên gọi của con (có thể dùng biệt danh) và giờ hạn. Quá giờ hạn mà con chưa bấm thì máy bố mẹ nhận cảnh báo (máy chủ kiểm tra 5 phút/lần). Để trống giờ = không kiểm tra. Chỉ kiểm tra vào ngày đi học đã chọn.</div>
+    <div id="dsConToi"></div>
+    <h2 style="margin-top:12px">Thêm con</h2>
+    <input id="tenConMoi" placeholder="Tên gọi của con" maxlength="30">
+    <div class="hang"><label class="mo">Hạn đến trường<input type="time" id="hdMoi"></label><label class="mo">Hạn về nhà<input type="time" id="hvMoi"></label></div>
+    <div class="ngay" id="ngayMoi"></div>
+    <button id="nutThemCon">Thêm con</button>
+    <div id="kqConToi" class="mo"></div>
+  </div>
+
+  <div id="theLinkCon" class="the an">
+    <h2>3. Gửi link cho con</h2>
+    <div class="mo">Mở link này trên điện thoại / máy tính bảng của con. Trang của con chỉ có 2 nút "đến trường" và "về nhà", không xem được gì khác.</div>
+    <div id="linkCon" class="link"></div>
+    <button id="nutChepCon" class="phu">Sao chép link cho con</button>
+  </div>
+
   <div id="theLichSu" class="the an">
     <h2>4. Lịch sử & trạng thái gửi tới máy này</h2>
     <div class="mo">✓ Máy chủ đẩy nhận = Apple/Google đã nhận để chuyển. ✓ Điện thoại nhận = máy này đã nhận và hiển thị. ✓ Người thấy = anh/chị bấm "Tôi đã thấy".</div>
@@ -81,6 +122,7 @@
     <div id="dsSK"></div>
   </div>
   <div class="mo" id="chanTrang"></div>
+  <div class="mo"><a href="#" id="doiMa">Đổi mã gia đình</a></div>
 </main>
 <script src="config.js"></script>
 <script>
@@ -111,6 +153,13 @@
     return fetch(self.API_URL, { method: 'POST', body: JSON.stringify(o) }).then(function (r) { return r.json(); });
   }
   function hien(id, on) { $(id).classList.toggle('an', !on); }
+  function esc(x) { return String(x == null ? '' : x).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function chep(chu, nut) {
+    var xong = function () { var c = nut.textContent; nut.textContent = 'Đã sao chép ✓'; setTimeout(function () { nut.textContent = c; }, 2000); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(chu).then(xong, function () { prompt('Sao chép link:', chu); });
+    else prompt('Sao chép link:', chu);
+  }
+  var GOC = location.origin + location.pathname;
   function tt(id, chu, kieu) { var e = $(id); e.textContent = chu; e.className = 'tt' + (kieu ? ' ' + kieu : ''); }
   function maLanBam() { return Date.now().toString(36) + '-' + Array.from(crypto.getRandomValues(new Uint8Array(4))).map(function (b) { return b.toString(16); }).join(''); }
   function b64uToBytes(s) { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; var b = atob(s), u = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; }
@@ -121,7 +170,41 @@
     }).catch(function () {});
   }
 
-  $('chanTrang').textContent = 'Máy: ' + nenTang + (dungRieng ? ' · mở từ Màn hình chính' : ' · mở trong trình duyệt') + ' · trang v4.7';
+  $('chanTrang').textContent = 'Máy: ' + nenTang + (dungRieng ? ' · mở từ Màn hình chính' : ' · mở trong trình duyệt') + ' · trang v5';
+  $('doiMa').onclick = function (e) { e.preventDefault(); if (confirm('Đổi sang mã gia đình khác?')) { luu.set('gdcm_k', ''); location.href = GOC; } };
+  var VAI = !K ? '' : /^H[0-9A-F]{11}$/.test(K) ? 'con' : /^P[0-9A-F]{11}$/.test(K) ? 'bome' : 'quanTri';
+
+  // ---- MÁY CỦA CON: không cần thông báo đẩy, chỉ 2 nút (chạy được cả trong Zalo / Safari) ----
+  if (VAI === 'con') {
+    $('nutMa').onclick = function () { var v = $('oMa').value.trim(); if (v) { luu.set('gdcm_k', v); location.reload(); } };
+    if (!self.API_URL || self.API_URL.indexOf('__') >= 0) { $('canhBao').textContent = 'Trang chưa được cấu hình máy chủ.'; hien('canhBao', true); return; }
+    $('phuDe').textContent = 'Bản dùng thử – trang dành cho con';
+    api('danhSachCon').then(function (r) {
+      if (!r.ok) { if (/Sai mã/.test(r.loi)) { luu.set('gdcm_k', ''); hien('theMa', true); return; } throw new Error(r.loi); }
+      hien('theConBam', true);
+      if (!r.con.length) { $('chonConBam').outerHTML = '<div class="tt cho">Bố mẹ chưa thêm tên con. Nhờ bố mẹ thêm trong app của bố mẹ rồi mở lại trang này.</div>'; return; }
+      var daChon = luu.get('gdcm_con');
+      $('chonConBam').innerHTML = r.con.map(function (c) { return '<option value="' + esc(c.ma) + '"' + (c.ma === daChon ? ' selected' : '') + '>' + esc(c.ten) + '</option>'; }).join('');
+      if (r.con.length === 1) $('chonConBam').classList.add('an');
+      var capTen = function () { var o = $('chonConBam').selectedOptions[0]; $('chaoCon').textContent = 'Chào ' + (o ? o.textContent : '') + '!'; luu.set('gdcm_con', $('chonConBam').value); };
+      $('chonConBam').onchange = capTen; capTen();
+    }).catch(function (e) { $('canhBao').textContent = 'Không tải được: ' + e.message; hien('canhBao', true); });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-loai2]'), function (b) {
+      b.onclick = function () {
+        var du = { ma: $('chonConBam').value, loai: b.getAttribute('data-loai2'), maLanBam: maLanBam() };
+        if (!du.ma) return;
+        b.disabled = true; hien('kqConBam', true); tt('kqConBam', 'Đang gửi…', 'cho');
+        var thu = function (lan) { return api('xacNhan', du).catch(function (e) { if (lan < 3) return new Promise(function (ok) { setTimeout(ok, 2000 * lan); }).then(function () { return thu(lan + 1); }); throw e; }); };
+        thu(1).then(function (r) {
+          if (!r.ok) tt('kqConBam', 'Chưa gửi được: ' + r.loi, 'loi');
+          else if (r.trungLap) tt('kqConBam', 'Hôm nay con đã báo lúc ' + r.gio + ' rồi ✓', '');
+          else tt('kqConBam', 'Đã báo bố mẹ lúc ' + r.gio + ' ✓', '');
+        }).catch(function () { tt('kqConBam', 'Mất mạng – chưa gửi được. Bật mạng rồi bấm lại.', 'loi'); }).then(function () { b.disabled = false; });
+      };
+    });
+    if (!K) hien('theMa', true);
+    return;
+  }
 
   // ---- Các trường hợp KHÔNG nhận được thông báo: nói rõ cách xử lý ----
   if (trongApp) {
@@ -133,7 +216,7 @@
     $('canhBao').innerHTML = '<h2>Trên iPhone cần thêm vào Màn hình chính</h2>' +
       (ban < 16.04 ? '<div class="tt loi">iPhone đang chạy iOS ' + cu[1] + '.' + cu[2] + '. Cần iOS 16.4 trở lên mới nhận được thông báo.</div>' : '') +
       '<ol><li>Mở trang này bằng <b>Safari</b>.</li><li>Bấm nút <b>Chia sẻ</b> (ô vuông có mũi tên lên) ở thanh dưới.</li>' +
-      '<li>Kéo xuống, chọn <b>Thêm vào MH chính</b> → <b>Thêm</b>.</li><li>Ra màn hình chính, mở biểu tượng <b>"Thử TB"</b>.</li>' +
+      '<li>Kéo xuống, chọn <b>Thêm vào MH chính</b> → <b>Thêm</b>.</li><li>Ra màn hình chính, mở biểu tượng <b>"Yên tâm"</b>.</li>' +
       '<li>Trong đó bấm <b>Bật thông báo</b> → <b>Cho phép</b>.</li></ol><div class="mo">Mở thẳng trong Safari thì iPhone không cho nhận thông báo.</div>';
     hien('canhBao', true); return;
   }
@@ -146,7 +229,9 @@
   $('nutMa').onclick = function () { var v = $('oMa').value.trim(); if (v) { luu.set('gdcm_k', v); location.reload(); } };
   if (!K) return;
 
-  ['theCaiDat', 'theCon', 'theQuaGio', 'theLichSu'].forEach(function (x) { hien(x, true); });
+  if (VAI === 'quanTri') ['theCaiDat', 'theCon', 'theQuaGio', 'theLichSu', 'theQuanTri'].forEach(function (x) { hien(x, true); });
+  else ['theCaiDat', 'theConToi', 'theLinkCon', 'theLichSu'].forEach(function (x) { hien(x, true); });
+  $('theLichSu').querySelector('h2').textContent = VAI === 'quanTri' ? '4. Lịch sử & trạng thái gửi tới máy này' : '4. Lịch sử của gia đình';
   $('tenMay').value = luu.get('gdcm_tenmay') || (laIOS ? 'iPhone' : laAndroid ? 'Android' : 'Máy tính');
 
   var dangKySW = navigator.serviceWorker.register('sw.js', { scope: './' });
@@ -156,7 +241,7 @@
   function capNhatQuyen() {
     var q = Notification.permission;
     return dangKySW.then(function (reg) { return reg.pushManager.getSubscription(); }).then(function (sub) {
-      if (q === 'denied') { tt('ttQuyen', 'Thông báo đang BỊ CHẶN. Vào Cài đặt điện thoại → Thông báo → cho phép lại cho ' + (laIOS ? '"Thử TB"' : 'Chrome / trang này') + '.', 'loi'); }
+      if (q === 'denied') { tt('ttQuyen', 'Thông báo đang BỊ CHẶN. Vào Cài đặt điện thoại → Thông báo → cho phép lại cho ' + (laIOS ? '"Yên tâm"' : 'Chrome / trang này') + '.', 'loi'); }
       else if (sub && dkId) { tt('ttQuyen', 'Đã bật thông báo trên máy này ✓', ''); $('nutThu').disabled = false; }
       else if (sub) { tt('ttQuyen', 'Đã cho phép, đang đăng ký với máy chủ…', 'cho'); }
       else { tt('ttQuyen', 'Chưa bật. Bấm "Bật thông báo" bên dưới.', 'cho'); }
@@ -211,11 +296,73 @@
     }).catch(function (e) { $('kqThu').textContent = 'Lỗi mạng: ' + e.message; }).then(function () { $('nutThu').disabled = false; });
   };
 
+  var TEN_THU = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
+  function oNgay(id, gt) { return TEN_THU.map(function (t, i) { return '<label><input type="checkbox" data-ngay="' + (i + 1) + '"' + (String(gt).indexOf(String(i + 1)) >= 0 ? ' checked' : '') + '>' + t + '</label>'; }).join(''); }
+  function docNgay(el) { return Array.prototype.map.call(el.querySelectorAll('[data-ngay]:checked'), function (x) { return x.getAttribute('data-ngay'); }).join(''); }
+  function veConToi(ds) {
+    $('dsConToi').innerHTML = ds.map(function (c) {
+      return '<div class="con-o" data-ma="' + esc(c.ma) + '"><input data-f="ten" value="' + esc(c.ten) + '" maxlength="30">' +
+        '<div class="hang"><label class="mo">Hạn đến trường<input type="time" data-f="hd" value="' + esc(c.hanDen) + '"></label><label class="mo">Hạn về nhà<input type="time" data-f="hv" value="' + esc(c.hanVe) + '"></label></div>' +
+        '<div class="ngay">' + oNgay('', c.ngayHoc || '12345') + '</div>' +
+        (c.nghiHomNay ? '<div class="tt cho">Hôm nay nghỉ – không kiểm tra quá giờ</div>' : '') +
+        '<div class="hang"><button class="nho" data-l="luu">Lưu</button><button class="nho phu" data-l="nghi">' + (c.nghiHomNay ? 'Bỏ nghỉ hôm nay' : 'Hôm nay con nghỉ') + '</button><button class="nho phu" data-l="xoa">Xóa</button></div></div>';
+    }).join('') || '<div class="mo">Chưa có con nào.</div>';
+    Array.prototype.forEach.call(document.querySelectorAll('#dsConToi [data-l]'), function (b) {
+      var o = b.closest('[data-ma]'), ma = o.getAttribute('data-ma'), c = ds.filter(function (x) { return x.ma === ma; })[0];
+      b.onclick = function () {
+        var l = b.getAttribute('data-l'), p;
+        if (l === 'xoa') { if (!confirm('Xóa ' + c.ten + ' khỏi app?')) return; p = api('xoaCon', { ma: ma }); }
+        else if (l === 'nghi') p = api('nghiHomNay', { ma: ma, nghi: !c.nghiHomNay });
+        else p = api('suaCon', { ma: ma, ten: o.querySelector('[data-f=ten]').value, hanDen: o.querySelector('[data-f=hd]').value, hanVe: o.querySelector('[data-f=hv]').value, ngayHoc: docNgay(o) });
+        b.disabled = true;
+        p.then(function (r) { $('kqConToi').textContent = r.ok ? 'Đã lưu ✓' : 'Lỗi: ' + r.loi; return napCon(); }).catch(function (e) { $('kqConToi').textContent = 'Lỗi mạng: ' + e.message; }).then(function () { b.disabled = false; });
+      };
+    });
+  }
+  if (VAI === 'bome') {
+    $('ngayMoi').innerHTML = oNgay('', '12345');
+    $('nutThemCon').onclick = function () {
+      $('nutThemCon').disabled = true;
+      api('themCon', { ten: $('tenConMoi').value, hanDen: $('hdMoi').value, hanVe: $('hvMoi').value, ngayHoc: docNgay($('ngayMoi')) }).then(function (r) {
+        $('kqConToi').textContent = r.ok ? 'Đã thêm ✓' : 'Lỗi: ' + r.loi; if (r.ok) { $('tenConMoi').value = ''; $('hdMoi').value = ''; $('hvMoi').value = ''; } return napCon();
+      }).catch(function (e) { $('kqConToi').textContent = 'Lỗi mạng: ' + e.message; }).then(function () { $('nutThemCon').disabled = false; });
+    };
+    api('vaiTro').then(function (r) {
+      if (!r.ok) return;
+      if (r.tenGD) $('phuDe').textContent = r.tenGD + ' · bản dùng thử đến ' + String(r.dungThuDen || '').slice(8, 10) + '/' + String(r.dungThuDen || '').slice(5, 7) + ' – thông báo có thể chậm hoặc không tới, không thay thế việc gọi điện cho con.';
+      var l = GOC + '?k=' + encodeURIComponent(r.maCon); $('linkCon').textContent = l; $('nutChepCon').onclick = function () { chep(l, $('nutChepCon')); };
+    }).catch(function () {});
+  }
+  function veGD() {
+    return api('dsGiaDinh').then(function (r) {
+      if (!r.ok) return;
+      $('ttQuanTri').textContent = 'Mỗi nhà có 2 link: gửi link BỐ MẸ cho bố mẹ, link CON để bố mẹ mở trên máy của con. Dùng thử đến ' + r.dungThuDen.replace('T', ' ') + ' rồi máy chủ tự tắt kiểm tra quá giờ.';
+      $('dsGD').innerHTML = r.giaDinh.map(function (g) {
+        var lb = GOC + '?k=' + g.maBoMe, lc = GOC + '?k=' + g.maCon;
+        return '<div class="con-o"><b>' + esc(g.ten) + '</b> <span class="mo">' + (g.trangThai === 'HOAT_DONG' ? 'đang dùng' : 'TẠM DỪNG') + ' · ' + g.soCon + ' con · ' + g.soMay + ' máy bố mẹ</span>' +
+          '<div class="link">Bố mẹ: ' + esc(lb) + '</div><button class="nho phu" data-chep="' + esc(lb) + '">Sao chép link bố mẹ</button> ' +
+          '<div class="link">Con: ' + esc(lc) + '</div><button class="nho phu" data-chep="' + esc(lc) + '">Sao chép link con</button> ' +
+          '<button class="nho phu" data-gd="' + esc(g.maGD) + '" data-bat="' + (g.trangThai === 'HOAT_DONG' ? '0' : '1') + '">' + (g.trangThai === 'HOAT_DONG' ? 'Tạm dừng nhà này' : 'Mở lại') + '</button></div>';
+      }).join('') || '<div class="mo">Chưa có gia đình nào.</div>';
+      Array.prototype.forEach.call(document.querySelectorAll('[data-chep]'), function (b) { b.onclick = function () { chep(b.getAttribute('data-chep'), b); }; });
+      Array.prototype.forEach.call(document.querySelectorAll('[data-gd]'), function (b) {
+        b.onclick = function () { if (b.getAttribute('data-bat') === '0' && !confirm('Tạm dừng: nhà này không dùng được app nữa. Tiếp tục?')) return; api('dungGiaDinh', { maGD: b.getAttribute('data-gd'), bat: b.getAttribute('data-bat') === '1' }).then(veGD); };
+      });
+    });
+  }
+  if (VAI === 'quanTri') {
+    $('nutTaoGD').onclick = function () {
+      $('nutTaoGD').disabled = true;
+      api('taoGiaDinh', { ten: $('tenGDMoi').value }).then(function (r) { if (!r.ok) alert(r.loi); else $('tenGDMoi').value = ''; return veGD(); }).then(function () { $('nutTaoGD').disabled = false; });
+    };
+    veGD().catch(function () {});
+  }
   function napCon() {
     return api('danhSachCon').then(function (r) {
       if (!r.ok) { if (/Sai mã/.test(r.loi)) { luu.set('gdcm_k', ''); hien('theMa', true); } throw new Error(r.loi); }
+      if (VAI === 'bome') { veConToi(r.con); return; }
       ['chonCon', 'chonCon2'].forEach(function (id) {
-        $(id).innerHTML = r.con.map(function (c) { return '<option value="' + c.ma + '">' + c.ten + ' (đến ' + (c.hanDen || '–') + ', về ' + (c.hanVe || '–') + ')</option>'; }).join('');
+        $(id).innerHTML = r.con.map(function (c) { return '<option value="' + esc(c.ma) + '">' + esc(c.ten) + ' (đến ' + (c.hanDen || '–') + ', về ' + (c.hanVe || '–') + ')</option>'; }).join('');
       });
     });
   }
@@ -248,7 +395,7 @@
         var p = e.push, muc = p ? dau(p.chapNhan, 'Máy chủ đẩy nhận') + dau(p.swNhan, 'Điện thoại nhận') + dau(p.nguoiThay, 'Người thấy') + (p.bam ? dau(p.bam, 'Đã bấm') : '') +
           '<br>Trạng thái gửi: ' + p.trangThai + (p.soLan > 1 ? ' (gửi ' + p.soLan + ' lần)' : '') + (p.lyDo ? ' – ' + p.lyDo : '') + (p.chang ? '<br>Chặng: ' + p.chang : '') +
           (p.nguoiThay ? '' : '<br><button class="nho phu" data-p="' + p.maPush + '">Tôi đã thấy thông báo này trên màn hình</button>') : 'Không gửi tới máy này (máy chưa đăng ký lúc đó)';
-        return '<div class="sk"><b>' + e.tieuDe + '</b>' + e.noiDung + '<div class="muc">' + e.luc + '<br>' + muc + '</div></div>';
+        return '<div class="sk"><b>' + esc(e.tieuDe) + '</b>' + esc(e.noiDung) + '<div class="muc">' + e.luc + '<br>' + muc + '</div></div>';
       }).join('') || '<div class="mo">Chưa có sự kiện.</div>';
       Array.prototype.forEach.call(document.querySelectorAll('[data-p]'), function (b) {
         b.onclick = function () { b.disabled = true; api('daThay', { maPush: b.getAttribute('data-p') }).then(taiLichSu); };
@@ -269,7 +416,7 @@
     api('lichSu', { id: dkId }).then(function (r) {
       var e = (r.suKien || []).filter(function (x) { return x.maSuKien === moSK; })[0];
       if (!e) return;
-      $('theMoi').innerHTML = '<h2>Thông báo anh/chị vừa bấm</h2><b>' + e.tieuDe + '</b><div>' + e.noiDung + '</div><div class="mo">' + e.luc + '</div>' +
+      $('theMoi').innerHTML = '<h2>Thông báo anh/chị vừa bấm</h2><b>' + esc(e.tieuDe) + '</b><div>' + esc(e.noiDung) + '</div><div class="mo">' + e.luc + '</div>' +
         (e.push && !e.push.nguoiThay ? '<button class="nho" id="nutThayMoi">Tôi đã thấy thông báo này</button>' : '<div class="mo">✓ Đã xác nhận thấy</div>');
       hien('theMoi', true); window.scrollTo(0, 0);
       var b = $('nutThayMoi'); if (b) b.onclick = function () { b.disabled = true; api('daThay', { maPush: e.push.maPush }).then(function () { b.outerHTML = '<div class="mo">✓ Đã ghi nhận</div>'; taiLichSu(); }); };
@@ -285,7 +432,7 @@
       (r.canhBao || []).forEach(function (c) { if (!daHienKeo[c.maSuKien]) { daHienKeo[c.maSuKien] = 1; dsKeo.push(c); } });
       if (!dsKeo.length) return;
       $('theKeo').innerHTML = '<h2>⚠ Cảnh báo còn hiệu lực, chưa có người xác nhận thấy</h2>' + dsKeo.map(function (c) {
-        return '<div class="sk" data-keo="' + c.maSuKien + '"><b>' + c.tieuDe + '</b>' + c.noiDung + '<div class="muc">' + c.luc + '</div>' +
+        return '<div class="sk" data-keo="' + c.maSuKien + '"><b>' + esc(c.tieuDe) + '</b>' + esc(c.noiDung) + '<div class="muc">' + c.luc + '</div>' +
           (c.xong ? '<div class="mo">✓ Đã ghi nhận</div>' : '<button class="nho" data-keo-thay="' + c.maPush + '">Tôi đã thấy cảnh báo này</button>') + '</div>';
       }).join('');
       hien('theKeo', true);
