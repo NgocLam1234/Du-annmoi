@@ -25,6 +25,17 @@ var TOI_DA_LAN = 5;                    // 1 lần đầu + 4 lần thử lại
 var CHO_THU_LAI_GIAY = [60, 120, 300, 600];
 var KET_DANG_GUI_GIAY = 180;           // DANG_GUI quá 3 phút (bị ngắt giữa chừng) -> gửi lại; điện thoại tự gộp theo tag
 var DOC_TOI_DA = 400;                  // chỉ đọc tối đa 400 dòng cuối của các trang sự kiện / push (không quét cả bảng)
+// v5.2 (phản biện ChatGPT 3d2203a): SỔ ĐANG BAY
+// - Hạn giữ 7 phút > giới hạn 6 phút/lượt chạy của Apps Script: một mục sổ KHÔNG THỂ hết hạn khi lượt gửi ghi nó còn sống
+//   (UrlFetchApp/fetchAll không chạy được quá thời hạn của chính lượt chạy). Khác KET_DANG_GUI_GIAY (180 giây – chỉ để gửi lại dòng kẹt).
+// - Mỗi lượt gửi 1 thuộc tính riêng BAY_<mã lượt>, tối đa GUI_TOI_DA_MOI_LUOT thông báo -> mỗi giá trị < 9 KB (giới hạn Script Properties).
+var HAN_DANG_BAY_GIAY = 420;
+// v5.4 (phản biện ChatGPT cf205b9 mục 1): mỗi mục sổ có HẠN RIÊNG `het`. Sổ GỐC (ghi lúc chốt phát, TRƯỚC fetchAll) hết hạn sau
+// GIOI_HAN_LUOT_GIAY + HAN_DANG_BAY_GIAY = 13 phút: lượt chạy kết thúc muộn nhất 6 phút sau lúc chốt phát (giới hạn Apps Script tính từ đầu lượt,
+// chốt phát nằm sau đầu lượt) -> dù fetchAll lỗi sát cuối 6 phút VÀ ghi lại sổ thu gọn thất bại, sổ cũ vẫn còn ≥ 7 phút tính từ lúc biết lỗi.
+var GIOI_HAN_LUOT_GIAY = 360;
+var GUI_TOI_DA_MOI_LUOT = 30;          // phần còn lại để lượt sau (hẹn giờ 5 phút / lần gửi ngay kế tiếp)
+var SO_BAY_TOI_DA_BYTE = 8000;         // chừa dự phòng dưới 9 KB; vượt -> KHÔNG phát, dòng chuyển THU_LAI (fail-closed)
 var TTL_GIAY = { thu: 600, den: 3600, ve: 3600, quagio_den: 7200, quagio_ve: 7200, pilot: 1800 };
 var GUI_LAI_KHONG_BIEN_NHAN_PHUT = 3;
 // v4.7 (sau pilot 14/12): HẠN HIỆU LỰC NGHIỆP VỤ (khác TTL của Apple): quá hạn này điện thoại chỉ hiện thông báo trung tính, không chuông.
@@ -47,6 +58,12 @@ var BUOI_THU_TOI_DA_GIO = 3;
 // Bộ hẹn giờ quá giờ chạy liên tục tới DUNG_THU.den (chỉ khi có ít nhất 1 gia đình đang dùng), rồi TỰ TẮT.
 var DUNG_THU = { den: '2027-01-11T22:00' };
 var GD_TOI_DA = 12, CON_TOI_DA = 6;
+// v5.2 (phản biện ChatGPT 3d2203a mục 4 – chống dò mã): mã nhà MỚI dài 21 ký tự hex lấy từ UUIDv4 = 78 bit ngẫu nhiên
+// (v5.3 đính chính theo ChatGPT 7944686: 21 ký tự đầu chứa 4 bit phiên bản + 2 bit biến thể cố định, không phải 84 bit). Trước: 11 ký tự.
+// Với tối đa 24 mã đang dùng, đoán trúng 1 mã cần trung bình ~6·10^21 lần thử – vượt xa hạn mức gọi web app của Google.
+// Không khóa chung sau N lần sai (kẻ xấu có thể khóa cả 8 nhà – ChatGPT đồng ý). Thay vào đó: ĐẾM lần sai mã mỗi 10 phút,
+// vượt SAI_MA_CANH_BAO -> ghi cảnh báo vào nhật ký + trang trạng thái để chủ dự án/Claude thấy và đổi link nếu cần.
+var DO_DAI_MA_NHA = 21, SAI_MA_CANH_BAO = 50;
 
 var T = {
   con: ['P_Con', ['ma', 'ten', 'hanDen', 'hanVe', 'maGD', 'ngayHoc', 'trangThai']],
@@ -152,6 +169,10 @@ function trangThai_() {
     L.push('Gia đình đang dùng: ' + gds.filter(function (g) { return g.trangThai === 'HOAT_DONG'; }).length + '/' + gds.length + ' · máy bố mẹ đang bật: ' +
       dkAll.filter(function (d) { return d.trangThai === 'HOAT_DONG' && d.maGD; }).length + ' · dùng thử đến: ' + DUNG_THU.den);
   } catch (err) { L.push('Gia đình: không đọc được'); }
+  var saiLuc = Number(PropertiesService.getScriptProperties().getProperty('SAI_MA_CANH_BAO_LUC') || 0);
+  L.push('Cảnh báo dò mã (≥' + SAI_MA_CANH_BAO + ' lần sai/10 phút): ' + (saiLuc ? 'CÓ, gần nhất ' + fmt(saiLuc) : 'chưa có'));
+  try { var xd = Object.keys(PropertiesService.getScriptProperties().getProperties()).filter(function (k) { return k.indexOf('XOA_GD_') === 0; });
+        if (xd.length) L.push('Xóa nhà còn dở (bấm Xóa hẳn lại): ' + xd.map(function (k) { return k.slice(7); }).join(', ')); } catch (err) {}
   L.push('Trang này chỉ đọc, không gửi thông báo, không đổi gì.');
   return L.join('\n');
 }
@@ -163,7 +184,7 @@ function xuLyApi_(q) {
   if (q.lenh === 'keoCanhBao') return keoCanhBao_(q);
   if (q.lenh === 'soSW') return soSW_(q);
   var a = xacThucMa_(q.k);
-  if (!a) return { ok: false, loi: 'Sai mã thử nghiệm' };
+  if (!a) { demSaiMa_(); return { ok: false, loi: 'Sai mã thử nghiệm' }; }
   q._gd = a.gd; q._vai = a.vai;                       // do MÁY CHỦ đặt theo mã – không tin giá trị trình duyệt gửi lên
   if (q.lenh === 'vaiTro') return { ok: true, vai: a.vai, tenGD: a.ten || '', maCon: a.vai === 'bome' ? a.maCon : undefined, dungThuDen: DUNG_THU.den };
   if (a.vai === 'con') {                               // máy của con: CHỈ xem tên con trong nhà + bấm đến/về
@@ -175,6 +196,8 @@ function xuLyApi_(q) {
     case 'taoGiaDinh': return taoGiaDinh_(q);
     case 'dsGiaDinh': return dsGiaDinh_();
     case 'dungGiaDinh': return dungGiaDinh_(q);
+    case 'doiMaGiaDinh': return doiMaGiaDinh_(q);
+    case 'xoaGiaDinh': return xoaGiaDinh_(q);
     case 'datHanThu': return datHanThu_(q);
   }
   if (a.vai === 'bome') switch (q.lenh) {
@@ -376,7 +399,8 @@ function xacThucMay_(q) {
   var id = String(q.id || ''), ck = String(q.ck || '');
   if (!/^DK[0-9A-F]{6}$/.test(id) || !ck || ck !== chuKyMay_(id)) return null;
   var may = rows_('dk').filter(function (d) { return d.id === id; })[0];
-  return may && may.trangThai === 'HOAT_DONG' ? may : null;
+  if (!may || may.trangThai !== 'HOAT_DONG') return null;
+  return chanGD_(trangThaiGD_(), may.maGD, null) ? null : may;     // v5.1: máy của nhà đang tạm dừng không kéo được cảnh báo
 }
 /** Sự kiện quá giờ đã được giải quyết tại nguồn: con đã xác nhận cùng ngày/loại/lượt. */
 function daGiaiQuyet_(maSK, skTheoMa) {
@@ -438,26 +462,53 @@ function guiNgay_(maSK) {
   return kq;
 }
 
+/** v5.3 (phản biện ChatGPT 7944686 mục 3 – không bỏ sót hàng đợi khi > 400 dòng mới):
+ *  Đọc 2 vùng, mỗi lần đọc ≤ DOC_TOI_DA dòng: (A) từ CON TRỎ = dòng chờ cũ nhất chưa xong (thuộc tính PU_CON_TRO), tối đa CON_TRO_DOAN đoạn/lượt
+ *  nếu đoạn không có dòng chờ; (B) 400 dòng cuối như cũ. Vùng A đứng trước -> dòng chờ CŨ NHẤT được nhận trước (giới hạn 30/lượt).
+ *  Con trỏ KHÔNG BAO GIỜ vượt qua một dòng còn chờ (CHO_GUI / THU_LAI / DANG_GUI). Xóa dòng P_Push (xóa nhà) -> đặt lại con trỏ về đầu bảng. Gọi TRONG khóa. */
+var CON_TRO_DOAN = 5;
+function laDongCho_(tt) { return tt === 'CHO_GUI' || tt === 'THU_LAI' || tt === 'DANG_GUI'; }
+function docHangDoi_(s, last) {
+  var n = T.pu[1].length, tail = Math.max(2, last - DOC_TOI_DA + 1);
+  var ct = Number(PropertiesService.getScriptProperties().getProperty('PU_CON_TRO') || 2);
+  if (!(ct >= 2) || ct > last + 1) ct = 2;
+  var v = [], row = [], moi = -1, ra = ct, doan = 0;
+  while (ra < tail && doan < CON_TRO_DOAN) {                 // vùng A: dòng cũ hơn 400 dòng cuối
+    var den = Math.min(ra + DOC_TOI_DA - 1, tail - 1), a = s.getRange(ra, 1, den - ra + 1, n).getValues();
+    a.forEach(function (r, j) { if (laDongCho_(String(r[P.trangThai]))) { if (moi < 0) moi = ra + j; v.push(r); row.push(ra + j); } });
+    doan++; ra = den + 1;
+    if (moi >= 0) break;                                     // đã gặp dòng chờ cũ nhất -> con trỏ dừng ở đó
+  }
+  var b = s.getRange(tail, 1, last - tail + 1, n).getValues(), moiB = -1;   // vùng B: 400 dòng cuối (như cũ)
+  b.forEach(function (r, j) { v.push(r); row.push(tail + j); if (moiB < 0 && laDongCho_(String(r[P.trangThai]))) moiB = tail + j; });
+  var conTroMoi = moi >= 0 ? moi : (ra < tail ? ra : (moiB >= 0 ? moiB : last + 1));
+  return { v: v, row: row, conTro: ct, conTroMoi: conTroMoi };
+}
+
 /** Lấy các dòng cần gửi (trong khóa) -> gửi song song NGOÀI khóa -> ghi kết quả (trong khóa).
  *  Ghi DANG_GUI + tăng số lần TRƯỚC khi gửi: bị ngắt giữa chừng thì lần sau biết là "có thể đã gửi". */
 function xuLyHangDoi_(loc) {
-  var now = NOW_(), viec = [];
+  var now = NOW_(), viec = [], conLai = 0;
   khoa_(function () {
-    var s = sh_('pu'), last = s.getLastRow(), from = Math.max(2, last - DOC_TOI_DA + 1);
+    var s = sh_('pu'), last = s.getLastRow();
     if (last < 2) return;
-    var v = s.getRange(from, 1, last - from + 1, T.pu[1].length).getValues();
+    var dq = docHangDoi_(s, last), v = dq.v, soDong = dq.row;
     var mayTheoId = {}; rows_('dk').forEach(function (d) { mayTheoId[d.id] = d; });
-    var gdSK = {}; docCuoi_('sk').forEach(function (e) { gdSK[e.maSuKien] = e.maGD; });
+    var gdSK = {}, lucSK = {}; docCuoi_('sk').forEach(function (e) { gdSK[e.maSuKien] = e.maGD; lucSK[e.maSuKien] = e.luc; });
+    var gdTT = trangThaiGD_();
     var bt = buoiThuDangChay_(now), prBT = PropertiesService.getScriptProperties(), lanBT = bt ? soLanGuiBT_(prBT) : 0, lanBT0 = lanBT;
     for (var i = 0; i < v.length; i++) {
-      var r = v[i], row = from + i, tt = String(r[P.trangThai]), obj = hangPu_(r);
+      var r = v[i], row = soDong[i], tt = String(r[P.trangThai]), obj = hangPu_(r);
       if (loc && !loc(obj)) continue;
       var den = tt === 'CHO_GUI' || (tt === 'THU_LAI' && new Date(r[P.thuLaiLuc]).getTime() <= now.getTime()) ||
                 (tt === 'DANG_GUI' && now.getTime() - new Date(r[P.lanGuiCuoiLuc]).getTime() > KET_DANG_GUI_GIAY * 1000);
       if (!den) continue;
+      if (viec.length >= GUI_TOI_DA_MOI_LUOT) { conLai++; continue; }   // v5.2: giới hạn mỗi lượt (sổ đang bay < 9 KB); dòng giữ nguyên cho lượt sau
       var may = mayTheoId[obj.dangKyId];
       if (!may || may.trangThai !== 'HOAT_DONG') { datPush_(s, row, { trangThai: 'HET_HAN_DANG_KY', lyDo: 'Máy đã hủy/hết hạn đăng ký', capNhat: now }); continue; }
       if ((gdSK[obj.maSuKien] || '') !== may.maGD) { datPush_(s, row, { trangThai: 'THAT_BAI', lyDo: 'Khác gia đình – không gửi', capNhat: now }); continue; }   // lớp chặn thứ 2
+      var chan = chanGD_(gdTT, may.maGD, lucSK[obj.maSuKien]);   // v5.1: gia đình phải ĐANG DÙNG lúc gửi (fail-closed)
+      if (chan) { datPush_(s, row, { trangThai: 'THAT_BAI', lyDo: chan, capNhat: now }); continue; }
       var lan = (Number(r[P.soLan]) || 0) + 1;
       if (lan > TOI_DA_LAN) { datPush_(s, row, { trangThai: 'THAT_BAI', lyDo: 'Hết ' + TOI_DA_LAN + ' lần thử. ' + r[P.lyDo], capNhat: now }); continue; }
       if (bt && BUOI_THU.dich.indexOf(obj.dangKyId) < 0) { datPush_(s, row, { trangThai: 'THAT_BAI', lyDo: 'Buổi thử: máy ngoài đích – không gửi', capNhat: now }); continue; }
@@ -467,9 +518,10 @@ function xuLyHangDoi_(loc) {
       viec.push({ row: row, maPush: obj.maPush, maSuKien: obj.maSuKien, lan: lan, may: may, guiLai: Number(obj.guiLaiBN) > 0 });
     }
     if (bt && lanBT !== lanBT0) prBT.setProperty('BT_LAN_GUI', khoaBuoiThu_() + '|' + lanBT);   // ghi TRONG khóa, TRƯỚC khi gửi
+    if (dq.conTroMoi !== dq.conTro) prBT.setProperty('PU_CON_TRO', String(dq.conTroMoi));
     SpreadsheetApp.flush();
   });
-  if (!viec.length) return { soGui: 0 };
+  if (!viec.length) return { soGui: 0, conLai: conLai };
 
   var sk = {}; docCuoi_('sk').forEach(function (e) { sk[e.maSuKien] = e; });
   var vapid = khoaVapid_(), yc = [], loiTao = {};
@@ -485,15 +537,67 @@ function xuLyHangDoi_(loc) {
       yc.push(req); w.idx = yc.length - 1;
     } catch (err) { loiTao[i] = String(err && err.message || err); }
   });
+  // v5.1 CHỐT PHÁT (trong khóa, cùng khóa với tạm dừng gia đình): kiểm lại gia đình + máy + dòng ngay trước khi phát.
+  // Tạm dừng xong TRƯỚC chốt phát -> không phát. Chốt phát xong TRƯỚC tạm dừng -> ghi vào DANG_BAY, tạm dừng báo "đang bay (không thu hồi được)".
+  var huyChot = {}, phat = [], maBay = 'B' + taoMa_(8);
+  khoa_(function () {
+    var s = sh_('pu'), now3 = NOW_(), gdTT = trangThaiGD_(), mayTT = {}, lucSK = {};
+    rows_('dk').forEach(function (d) { mayTT[d.id] = d; });
+    docCuoi_('sk').forEach(function (e) { lucSK[e.maSuKien] = e.luc; });
+    viec.forEach(function (w, i) {
+      if (loiTao[i]) return;
+      var m = mayTT[w.may.id], hang = s.getRange(w.row, 1, 1, T.pu[1].length).getValues()[0];
+      var lyDo = !m || m.trangThai !== 'HOAT_DONG' ? 'Máy đã hủy/hết hạn đăng ký' :
+                 String(hang[P.maPush]) !== w.maPush || String(hang[P.trangThai]) !== 'DANG_GUI' || Number(hang[P.soLan]) !== w.lan ? 'Dòng đã đổi trước khi phát' :
+                 chanGD_(gdTT, m.maGD, lucSK[w.maSuKien]);
+      if (lyDo) {
+        huyChot[i] = 1;
+        if (String(hang[P.maPush]) === w.maPush && String(hang[P.trangThai]) === 'DANG_GUI') datPush_(s, w.row, { trangThai: m && m.trangThai !== 'HOAT_DONG' ? 'HET_HAN_DANG_KY' : 'THAT_BAI', lyDo: lyDo + ' (hủy lúc chốt phát)', capNhat: now3 });
+        return;
+      }
+      phat.push({ p: w.maPush, gd: m.maGD }); w.bay = phat[phat.length - 1];
+    });
+    if (phat.length) {
+      var loiSo = '';
+      try { ghiDangBay_(maBay, phat, now3.getTime(), now3.getTime() + (GIOI_HAN_LUOT_GIAY + HAN_DANG_BAY_GIAY) * 1000); } catch (err) { loiSo = String(err && err.message || err); }
+      if (loiSo) {   // v5.2 FAIL-CLOSED: không ghi được sổ đang bay -> KHÔNG phát (nếu phát thì tạm dừng/xóa nhà không biết có request đang bay)
+        viec.forEach(function (w, i) {
+          if (loiTao[i] || huyChot[i]) return;
+          huyChot[i] = 1;
+          datPush_(s, w.row, { trangThai: 'THU_LAI', thuLaiLuc: new Date(now3.getTime() + CHO_THU_LAI_GIAY[0] * 1000), soLan: w.lan - 1,
+                               lyDo: 'Chưa phát: không ghi được sổ đang bay (' + loiSo.slice(0, 80) + ')', capNhat: now3 });
+        });
+        ghiNhatKy_('gui', 0, 'Không ghi được sổ đang bay – hoãn ' + phat.length + ' thông báo', loiSo);
+        phat = [];
+      }
+    }
+    SpreadsheetApp.flush();
+  });
+  var yc2 = [], idx2 = {};
+  viec.forEach(function (w, i) { if (!loiTao[i] && !huyChot[i]) { idx2[i] = yc2.length; yc2.push(yc[w.idx]); } });
   var t0 = Date.now(), resp = [], loiMang = '';
-  try { resp = yc.length ? UrlFetchApp.fetchAll(yc) : []; } catch (err) { loiMang = String(err && err.message || err); }
-  var ms = Date.now() - t0, tong = { soGui: viec.length, chapNhan: 0, thuLai: 0, hetHan: 0, loi: 0, ms: ms };
+  try { resp = yc2.length ? UrlFetchApp.fetchAll(yc2) : []; } catch (err) { loiMang = String(err && err.message || err); }
+  var ms = Date.now() - t0, tong = { soGui: yc2.length, chapNhan: 0, thuLai: 0, hetHan: 0, loi: 0, huy: Object.keys(huyChot).length, ms: ms, conLai: conLai, boQua: 0 };
 
   khoa_(function () {
     var s = sh_('pu'), now2 = NOW_();
+    // v5.3 (phản biện ChatGPT 7944686 mục 1): request có KẾT QUẢ KHÔNG RÕ (fetchAll ném lỗi / thiếu phản hồi) có thể đã tới máy chủ đẩy
+    // -> GIỮ trong sổ đang bay thêm đủ HAN_DANG_BAY_GIAY tính từ lúc biết lỗi (tạm dừng vẫn đếm, xóa nhà vẫn bị chặn), chỉ bỏ các mục đã có kết quả.
+    // Không ghi lại được sổ thu gọn -> GIỮ NGUYÊN sổ cũ: hạn 13 phút sau chốt phát ≥ 7 phút sau lúc biết lỗi (v5.4) – không bao giờ xóa sổ khi còn kết quả không rõ.
+    var khongRo = [];
+    viec.forEach(function (w, i) { if (!loiTao[i] && !huyChot[i] && w.bay && !resp[idx2[i]]) khongRo.push(w.bay); });
+    if (!khongRo.length) xoaDangBay_(maBay);
+    else {
+      try { ghiDangBay_(maBay, khongRo, now2.getTime(), now2.getTime() + HAN_DANG_BAY_GIAY * 1000); } catch (err) { ghiNhatKy_('gui', 0, 'Giữ nguyên sổ đang bay ' + maBay, String(err && err.message || err)); }
+      ghiNhatKy_('gui', 0, 'Kết quả không rõ: giữ ' + khongRo.length + ' thông báo trong sổ đang bay ' + HAN_DANG_BAY_GIAY + ' giây', loiMang || 'thiếu phản hồi');
+    }
     viec.forEach(function (w, i) {
+      if (huyChot[i]) return;
+      // v5.2: lượt khác đã nhận lại dòng này (DANG_GUI quá 180 giây trong lúc lượt này còn chờ mạng) -> không ghi đè kết quả của lượt đó
+      var hang = s.getRange(w.row, 1, 1, T.pu[1].length).getValues()[0];
+      if (String(hang[P.maPush]) !== w.maPush || Number(hang[P.soLan]) !== w.lan) { tong.boQua++; return; }
       if (loiTao[i]) { datPush_(s, w.row, { trangThai: 'THAT_BAI', lyDo: 'Không tạo được yêu cầu: ' + loiTao[i], capNhat: now2 }); tong.loi++; return; }
-      var r = resp[w.idx];
+      var r = resp[idx2[i]];
       if (!r) {   // lỗi mạng trước/trong khi gửi: không biết đã đi chưa -> thử lại (điện thoại gộp theo tag nếu trùng)
         datPush_(s, w.row, { trangThai: 'THU_LAI', thuLaiLuc: new Date(now2.getTime() + CHO_THU_LAI_GIAY[Math.min(w.lan - 1, 3)] * 1000),
                              lyDo: 'Lỗi mạng khi gửi: ' + (loiMang || 'không có phản hồi'), capNhat: now2, msGui: ms });
@@ -570,8 +674,10 @@ function boSungThieu_() {
     var now = NOW_(), homQua = day_(new Date(now.getTime() - 86400000)), n = 0;
     var may = rows_('dk').filter(function (d) { return d.trangThai === 'HOAT_DONG'; });
     var co = {}; docCuoi_('pu').forEach(function (r) { co[r.maPush] = 1; });
+    var gdTT = trangThaiGD_();
     docCuoi_('sk').forEach(function (e) {
       if (e.loai === 'thu' || e.loai === 'pilot' || e.ngay < homQua) return;
+      if (chanGD_(gdTT, e.maGD, e.luc)) return;      // v5.1: nhà tạm dừng / sự kiện trước lúc tạm dừng -> không bổ sung
       var thieu = may.filter(function (d) { return d.maGD === e.maGD && !co[e.maSuKien + '#' + d.id] && new Date(d.taoLuc).getTime() <= new Date(e.luc).getTime(); });
       if (thieu.length) n += xepHangPush_(e, thieu.map(function (d) { return d.id; }));
     });
@@ -714,10 +820,23 @@ function kiemTruocBuoiThu_() {
 function xacThucMa_(k) {
   k = String(k || ''); if (!k) return null;
   if (k === PropertiesService.getScriptProperties().getProperty('KHOA_THU')) return { vai: 'quanTri', gd: '' };
-  if (!/^[PH][0-9A-F]{11}$/.test(k)) return null;
+  if (!/^[PH](?:[0-9A-F]{11}|[0-9A-F]{21})$/.test(k)) return null;   // v5.2: mã mới 21 ký tự hex; mã 11 ký tự cũ vẫn nhận (đổi link để nâng)
+  if (NOW_().getTime() > gioVN_(DUNG_THU.den)) return null;          // v5.1: mã nhà hết hiệu lực khi hết hạn dùng thử
   var g = rows_('gd').filter(function (x) { return x.trangThai === 'HOAT_DONG' && (String(x.maBoMe) === k || String(x.maCon) === k); })[0];
   if (!g || !g.maGD) return null;
   return { vai: String(g.maBoMe) === k ? 'bome' : 'con', gd: String(g.maGD), ten: String(g.ten || ''), maCon: String(g.maCon) };
+}
+/** v5.2: đếm lần sai mã theo khung 10 phút (bộ nhớ đệm, không cần khóa, không lưu mã đã thử). Đủ ngưỡng -> ghi cảnh báo 1 lần/khung. */
+function demSaiMa_() {
+  try {
+    var c = CacheService.getScriptCache(), khung = Math.floor(NOW_().getTime() / 600000), k = 'SAI_MA_' + khung;
+    var n = Number(c.get(k) || 0) + 1; c.put(k, String(n), 1200);
+    if (n === SAI_MA_CANH_BAO) {
+      ghiNhatKy_('canh-bao', 0, 'Có ' + n + ' lần nhập sai mã trong 10 phút – có thể có người dò mã. Xem xét đổi link các nhà.', '');
+      PropertiesService.getScriptProperties().setProperty('SAI_MA_CANH_BAO_LUC', String(NOW_().getTime()));
+    }
+    return n;
+  } catch (e) { return 0; }
 }
 function conCuaGD_(gd) { return rows_('con').filter(function (c) { return c.maGD === (gd || '') && c.trangThai !== 'DA_XOA'; }); }
 function mayCuaGD_(id, gd) { return rows_('dk').some(function (d) { return d.id === String(id || '') && d.maGD === gd && d.trangThai === 'HOAT_DONG'; }); }
@@ -732,7 +851,7 @@ function taoGiaDinh_(q) {
   return khoa_(function () {
     var ds = rows_('gd');
     if (ds.length >= GD_TOI_DA) return { ok: false, loi: 'Tối đa ' + GD_TOI_DA + ' gia đình trong bản dùng thử' };
-    var g = { maGD: 'GD' + taoMa_(6), ten: ten, maBoMe: 'P' + taoMa_(11), maCon: 'H' + taoMa_(11) };
+    var g = { maGD: 'GD' + taoMa_(6), ten: ten, maBoMe: 'P' + taoMa_(DO_DAI_MA_NHA), maCon: 'H' + taoMa_(DO_DAI_MA_NHA) };
     sh_('gd').appendRow([g.maGD, g.ten, g.maBoMe, g.maCon, 'HOAT_DONG', NOW_()]);
     ghiNhatKy_('gia-dinh', 0, 'Tạo gia đình ' + g.maGD, '');
     return { ok: true, giaDinh: g };
@@ -744,18 +863,202 @@ function dsGiaDinh_() {
     return { maGD: g.maGD, ten: g.ten, maBoMe: String(g.maBoMe), maCon: String(g.maCon), trangThai: g.trangThai,
              soCon: con.filter(function (c) { return c.maGD === g.maGD && c.trangThai !== 'DA_XOA'; }).length,
              soMay: dk.filter(function (d) { return d.maGD === g.maGD && d.trangThai === 'HOAT_DONG'; }).length };
-  }) };
+  }), xoaDo: xoaDoMoCoi_() };
 }
+/** v5.3: các nhà có dấu XOA_GD_ nhưng dòng gia đình đã mất (lỗi sau bước cuối) -> trang quản trị hiện nút "Hoàn tất xóa". */
+function xoaDoMoCoi_() {
+  var con = {}; rows_('gd').forEach(function (g) { con[g.maGD] = 1; });
+  return Object.keys(PropertiesService.getScriptProperties().getProperties())
+    .filter(function (k) { return k.indexOf('XOA_GD_') === 0 && !con[k.slice(7)]; }).map(function (k) { return k.slice(7); });
+}
+/** v5.1 TẠM DỪNG / MỞ LẠI một gia đình (cùng khóa với CHỐT PHÁT của bộ gửi).
+ *  Tạm dừng: (1) đổi trạng thái; (2) ghi mốc GD_DUNG_<maGD> – mọi sự kiện TRƯỚC mốc này KHÔNG BAO GIỜ được gửi nữa, kể cả sau khi mở lại;
+ *  (3) hủy ngay các dòng chờ gửi / chờ thử lại / đã nhận nhưng chưa chốt phát; (4) đếm dòng ĐÃ chốt phát (đang bay) – không thu hồi được, báo rõ. */
 function dungGiaDinh_(q) {
   return khoa_(function () {
-    var s = sh_('gd'), v = s.getDataRange().getValues();
-    for (var i = 1; i < v.length; i++) if (String(v[i][0]) === String(q.maGD || '')) {
-      s.getRange(i + 1, 5).setValue(q.bat === true ? 'HOAT_DONG' : 'TAM_DUNG');
-      return { ok: true, trangThai: q.bat === true ? 'HOAT_DONG' : 'TAM_DUNG' };
+    var s = sh_('gd'), v = s.getDataRange().getValues(), ma = String(q.maGD || ''), bat = q.bat === true;
+    for (var i = 1; i < v.length; i++) if (ma && String(v[i][0]) === ma) {
+      s.getRange(i + 1, 5).setValue(bat ? 'HOAT_DONG' : 'TAM_DUNG');
+      if (bat) { ghiNhatKy_('gia-dinh', 0, 'Mở lại ' + ma, ''); return { ok: true, trangThai: 'HOAT_DONG' }; }
+      var now = NOW_();
+      PropertiesService.getScriptProperties().setProperty('GD_DUNG_' + ma, String(now.getTime()));
+      var bay = docDangBay_(now.getTime()), bayTheoMa = {}, dangBay = 0;
+      bay.forEach(function (b) { b.ds.forEach(function (x) { if (bayCuaGD_(x, ma)) bayTheoMa[x.p] = 1; }); });
+      dangBay = Object.keys(bayTheoMa).length;   // v5.3: đếm theo thông báo (một thông báo kết quả không rõ rồi gửi lại có thể nằm ở 2 mục sổ)
+      var gdSK = {}; docCuoi_('sk').forEach(function (e) { gdSK[e.maSuKien] = e.maGD; });
+      var p = sh_('pu'), last = p.getLastRow(), huy = 0;
+      if (last >= 2) {
+        var from = Math.max(2, last - DOC_TOI_DA + 1), pv = p.getRange(from, 1, last - from + 1, T.pu[1].length).getValues();
+        pv.forEach(function (r, j) {
+          var o = hangPu_(r);
+          if ((gdSK[o.maSuKien] || '') !== ma || (bayTheoMa[o.maPush] && o.trangThai === 'DANG_GUI')) return;   // v5.3: dòng THU_LAI có kết quả không rõ vẫn bị hủy (không gửi lại), nhưng vẫn đếm là đang bay
+          if (o.trangThai === 'CHO_GUI' || o.trangThai === 'THU_LAI' || o.trangThai === 'DANG_GUI') {
+            datPush_(p, from + j, { trangThai: 'THAT_BAI', lyDo: 'Hủy: gia đình tạm dừng', capNhat: now }); huy++;
+          }
+        });
+      }
+      SpreadsheetApp.flush();
+      ghiNhatKy_('gia-dinh', 0, 'Tạm dừng ' + ma + ': hủy ' + huy + ' thông báo chờ gửi, ' + dangBay + ' đang bay', '');
+      return { ok: true, trangThai: 'TAM_DUNG', huy: huy, dangBay: dangBay,
+               ghiChu: dangBay ? dangBay + ' thông báo đã phát ra mạng trước lúc tạm dừng – không thu hồi được' : '' };
     }
     return { ok: false, loi: 'Không thấy gia đình' };
   });
 }
+/** v5.1 ĐỔI MÃ một gia đình (quản trị). loai: 'bome' | 'con' | 'ca2'. Mã cũ hết hiệu lực NGAY.
+ *  huyMay = true: hủy luôn các máy bố mẹ đã đăng ký bằng mã cũ (dùng khi link bố mẹ bị lộ) – bố mẹ mở link mới và bật thông báo lại. */
+function doiMaGiaDinh_(q) {
+  var loai = String(q.loai || '');
+  if (['bome', 'con', 'ca2'].indexOf(loai) < 0) return { ok: false, loi: 'loai phải là bome | con | ca2' };
+  return khoa_(function () {
+    var s = sh_('gd'), v = s.getDataRange().getValues(), ma = String(q.maGD || '');
+    for (var i = 1; i < v.length; i++) if (ma && String(v[i][0]) === ma) {
+      var kq = { ok: true, maGD: ma, maBoMe: String(v[i][2]), maCon: String(v[i][3]), soMayHuy: 0 };
+      if (loai !== 'con') { kq.maBoMe = 'P' + taoMa_(DO_DAI_MA_NHA); s.getRange(i + 1, 3).setValue(kq.maBoMe); }
+      if (loai !== 'bome') { kq.maCon = 'H' + taoMa_(DO_DAI_MA_NHA); s.getRange(i + 1, 4).setValue(kq.maCon); }
+      if (q.huyMay === true) {
+        var d = sh_('dk'), dv = d.getDataRange().getValues();
+        for (var j = 1; j < dv.length; j++) if (String(dv[j][D.maGD] || '') === ma && String(dv[j][D.trangThai]) === 'HOAT_DONG') {
+          d.getRange(j + 1, D.trangThai + 1).setValue('DA_HUY'); d.getRange(j + 1, D.capNhat + 1).setValue(NOW_()); kq.soMayHuy++;
+        }
+      }
+      SpreadsheetApp.flush();
+      ghiNhatKy_('gia-dinh', 0, 'Đổi mã ' + loai + ' ' + ma + (q.huyMay === true ? ', hủy ' + kq.soMayHuy + ' máy' : ''), '');
+      return kq;
+    }
+    return { ok: false, loi: 'Không thấy gia đình' };
+  });
+}
+/** v5.1 XÓA HẲN một gia đình (chủ dự án duyệt 22/12/2026: được hủy dữ liệu các nhà cũ, các nhà sẽ nhập lại).
+ *  Chỉ quản trị; nhà phải ĐANG TẠM DỪNG; không còn thông báo đang bay / đang gửi; phải gõ đúng tên nhà (xacNhan).
+ *  Xóa: P_GiaDinh, P_Con, P_SuKien, P_DangKy (theo maGD), P_Push (theo sự kiện của nhà), P_NhatKySW (theo máy của nhà),
+ *  thuộc tính NGHI_<mã con>, GD_DUNG_<maGD>. Nhật ký chỉ ghi mã nhà, không ghi tên. KHÔNG hoàn tác được.
+ *  v5.2 (phản biện ChatGPT 3d2203a) – TIẾP TỤC ĐƯỢC SAU LỖI:
+ *  (1) Kiểm trước: đủ trang, đúng tiêu đề các cột dùng để lọc; đếm số dòng sẽ xóa (đọc CẢ BẢNG, không giới hạn 400 dòng). Sai -> không xóa gì.
+ *  (2) Xóa dữ liệu PHỤ trước, theo thứ tự để lần chạy lại vẫn tìm được phần còn sót: sổ SW (theo máy) -> thông báo (theo sự kiện)
+ *      -> máy -> thuộc tính nghỉ (theo con) -> sự kiện -> con. Dòng P_GiaDinh xóa CUỐI CÙNG.
+ *  (3) Lỗi giữa chừng: nhà vẫn còn, vẫn TẠM DỪNG (không gửi gì); tiến độ ghi ở thuộc tính XOA_GD_<maGD> + nhật ký; bấm Xóa lại để làm tiếp. */
+var COT_LOC_XOA = { gd: ['maGD'], con: ['ma', 'maGD'], sk: ['maSuKien', 'maGD'], dk: ['id', 'maGD'], pu: ['maSuKien'], sw: ['dangKyId'] };
+function kiemTrangXoa_() {
+  var ss = SpreadsheetApp.getActive(), loi = '';
+  Object.keys(COT_LOC_XOA).forEach(function (k) {
+    if (loi) return;
+    var s = ss.getSheetByName(T[k][0]);
+    if (!s) { if (k === 'gd') loi = 'Thiếu trang ' + T[k][0]; return; }     // trang phụ chưa từng tạo = không có dữ liệu để xóa
+    var h = s.getRange(1, 1, 1, T[k][1].length).getValues()[0];
+    COT_LOC_XOA[k].forEach(function (c) { var j = T[k][1].indexOf(c); if (!loi && String(h[j]) !== c) loi = 'Trang ' + T[k][0] + ' sai tiêu đề cột ' + c; });
+  });
+  return loi;
+}
+function xoaGiaDinh_(q) {
+  return khoa_(function () {
+    var ma = String(q.maGD || ''), g = rows_('gd').filter(function (x) { return x.maGD === ma; })[0];
+    var hoanTat = !!(ma && !g && PropertiesService.getScriptProperties().getProperty('XOA_GD_' + ma));
+    // v5.3 (phản biện ChatGPT 7944686 mục 2): dòng gia đình ĐÃ xóa nhưng còn dấu XOA_GD_ (lỗi sau bước cuối) -> HOÀN TẤT idempotent:
+    // quyền xóa đã được xác nhận (tạm dừng + gõ đúng tên) ở lần bấm trước; chạy lại cùng các bước (kiểm sạch dữ liệu phụ), rồi dọn dấu.
+    if (!ma || (!g && !hoanTat)) return { ok: false, loi: 'Không thấy gia đình' };
+    if (g && String(g.trangThai) !== 'TAM_DUNG') return { ok: false, loi: 'Phải tạm dừng nhà này trước khi xóa' };
+    if (g && String(q.xacNhan || '').trim() !== String(g.ten).trim()) return { ok: false, loi: 'Tên nhà gõ lại không khớp – chưa xóa gì' };
+    var kiem = kiemTrangXoa_(); if (kiem) return { ok: false, loi: kiem + ' – chưa xóa gì' };
+    var now = NOW_().getTime(), co = function (k) { return !!SpreadsheetApp.getActive().getSheetByName(T[k][0]); };
+    var doc = function (k) { return co(k) ? rows_(k) : []; };                       // đọc CẢ BẢNG
+    if (docDangBay_(now).some(function (b) { return b.ds.some(function (x) { return bayCuaGD_(x, ma); }); })) return { ok: false, loi: 'Còn thông báo đang gửi – thử lại sau 7 phút' };
+    var skCua = {}; doc('sk').forEach(function (e) { if (e.maGD === ma) skCua[e.maSuKien] = 1; });
+    var puAll = doc('pu');
+    if (puAll.some(function (r) { return skCua[r.maSuKien] && r.trangThai === 'DANG_GUI'; })) return { ok: false, loi: 'Còn thông báo đang gửi – thử lại sau 7 phút' };
+    var mayCua = {}; doc('dk').forEach(function (d) { if (d.maGD === ma) mayCua[d.id] = 1; });
+    var conCua = doc('con').filter(function (c) { return c.maGD === ma; }).map(function (c) { return c.ma; });
+    var loc = {
+      sw: function (o) { return !!mayCua[String(o.dangKyId)]; },
+      pu: function (o) { return !!skCua[o.maSuKien]; },
+      dk: function (o) { return o.maGD === ma; },
+      sk: function (o) { return o.maGD === ma; },
+      con: function (o) { return o.maGD === ma; },
+      gd: function (o) { return o.maGD === ma; }
+    };
+    var duKien = {}; Object.keys(loc).forEach(function (k) { duKien[k] = doc(k).filter(loc[k]).length; });
+    var pr = PropertiesService.getScriptProperties(), khoaTD = 'XOA_GD_' + ma, cu = pr.getProperty(khoaTD), dem = {}, buoc = '';
+    var ghiTD = function (loi) { pr.setProperty(khoaTD, JSON.stringify({ batDau: cu ? (JSON.parse(cu).batDau || now) : now, luc: NOW_().getTime(), xong: dem, dangO: buoc, loi: loi || '' })); };
+    ghiTD('');
+    try {
+      ['sw', 'pu', 'dk', 'nghi', 'sk', 'con', 'gd'].forEach(function (k) {
+        buoc = k;
+        if (k === 'nghi') { conCua.forEach(function (c) { pr.deleteProperty('NGHI_' + c); }); dem.nghi = conCua.length; }
+        else {
+          if (k === 'pu') pr.deleteProperty('PU_CON_TRO');      // v5.3: số dòng P_Push đổi -> con trỏ hàng đợi về đầu bảng (không thể bỏ sót)
+          dem[k] = co(k) ? xoaDong_(k, loc[k]) : 0;
+          if (k === 'pu') pr.deleteProperty('PU_CON_TRO');
+        }
+        SpreadsheetApp.flush(); if (k !== 'gd') ghiTD('');
+      });
+    } catch (err) {
+      var m = String(err && err.message || err);
+      try { SpreadsheetApp.flush(); ghiTD(m); } catch (e2) {}
+      ghiNhatKy_('gia-dinh', 0, 'XÓA DỞ ' + ma + ' ở bước ' + buoc + ': ' + JSON.stringify(dem), m);
+      return { ok: false, xoaDo: true, buoc: buoc, daXoa: dem, duKien: duKien,
+               loi: 'Xóa dở ở bước ' + buoc + ' (' + m.slice(0, 80) + '). ' + (buoc === 'gd' ? 'Dữ liệu phụ đã xóa. Bấm "Hoàn tất xóa" (hoặc "Xóa hẳn") lại để làm nốt.' : 'Nhà vẫn TẠM DỪNG, không gửi gì. Bấm "Xóa hẳn" lại để làm tiếp.') };
+    }
+    pr.deleteProperty('GD_DUNG_' + ma); pr.deleteProperty(khoaTD);
+    ghiNhatKy_('gia-dinh', 0, 'ĐÃ XÓA HẲN ' + ma + ': ' + JSON.stringify(dem) + (hoanTat ? ' (hoàn tất: dòng gia đình đã xóa từ lần trước)' : cu ? ' (tiếp tục lần xóa dở)' : ''), '');
+    return { ok: true, daXoa: dem, duKien: duKien, tiepTuc: !!cu, hoanTat: hoanTat };
+  });
+}
+/** Xóa các dòng thỏa điều kiện của 1 trang (v5.2): xóa TỪ DƯỚI LÊN theo từng đoạn liền nhau, KHÔNG ghi lại dữ liệu.
+ *  Mỗi lần deleteRows là trọn vẹn: lỗi giữa chừng chỉ để lại dòng CHƯA xóa (không nhân đôi/mất dòng nhà khác) -> chạy lại an toàn. Gọi TRONG khóa. */
+function xoaDong_(k, laDongXoa) {
+  var s = sh_(k), last = s.getLastRow(), n = T[k][1].length;
+  if (last < 2) return 0;
+  var v = s.getRange(2, 1, last - 1, n).getValues(), bo = 0;
+  for (var i = v.length - 1; i >= 0;) {
+    if (!laDongXoa(obj_(k, v[i]))) { i--; continue; }
+    var j = i; while (j > 0 && laDongXoa(obj_(k, v[j - 1]))) j--;
+    s.deleteRows(2 + j, i - j + 1); bo += i - j + 1; i = j - 1;
+  }
+  return bo;
+}
+/** maGD -> trạng thái. */
+function trangThaiGD_() { var m = {}; rows_('gd').forEach(function (g) { m[g.maGD] = String(g.trangThai); }); return m; }
+/** v5.1 FAIL-CLOSED: trả lý do CHẶN (chuỗi) hoặc '' nếu được gửi. maGD rỗng = nhóm thử cũ của chủ dự án (không thuộc nhà nào, có luật buổi thử riêng).
+ *  Nhà không có trong P_GiaDinh / trạng thái khác HOAT_DONG -> chặn. Sự kiện xảy ra TRƯỚC lần tạm dừng gần nhất -> chặn (mở lại không phát lại hàng cũ). */
+function chanGD_(gdTT, maGD, lucSK) {
+  maGD = String(maGD || ''); if (!maGD) return '';
+  if (!gdTT[maGD]) return 'Không rõ gia đình – không gửi';
+  if (gdTT[maGD] !== 'HOAT_DONG') return 'Gia đình tạm dừng – không gửi';
+  if (lucSK !== null) {
+    var dung = Number(PropertiesService.getScriptProperties().getProperty('GD_DUNG_' + maGD) || 0), t = lucSK ? new Date(lucSK).getTime() : NaN;
+    if (dung && !(t > dung)) return 'Sự kiện trước lúc tạm dừng gia đình – không gửi lại';
+  }
+  return '';
+}
+/** SỔ ĐANG BAY (v5.2): các thông báo ĐÃ chốt phát (sắp/đang gửi ra mạng). Gọi TRONG khóa.
+ *  Mỗi lượt gửi 1 thuộc tính BAY_<mã lượt> (≤ GUI_TOI_DA_MOI_LUOT mục, < SO_BAY_TOI_DA_BYTE byte).
+ *  v5.4: mục quá hạn riêng `het` (sổ gốc: 13 phút sau chốt phát; sổ thu gọn: 7 phút sau lúc biết lỗi) -> bỏ và xóa thuộc tính.
+ *  Mục cũ không có `het` (trước v5.4) -> hạn = luc + HAN_DANG_BAY_GIAY như trước.
+ *  Đọc hỏng (JSON lỗi) -> ghi lại thành mục "mọi nhà" tính từ lúc phát hiện: coi là ĐANG BAY thêm 7 phút rồi tự hết (fail-closed, không kẹt mãi). */
+function docDangBay_(nowMs) {
+  var pr = PropertiesService.getScriptProperties(), tat = pr.getProperties(), a = [];
+  Object.keys(tat).forEach(function (k) {
+    if (k.indexOf('BAY_') !== 0) return;
+    var b = null; try { b = JSON.parse(tat[k]); } catch (e) { b = null; }
+    if (!b || !b.ds || !(Number(b.luc) > 0)) {
+      b = { ma: k.slice(4), luc: nowMs, het: nowMs + HAN_DANG_BAY_GIAY * 1000, ds: [{ p: '?', gd: '*' }] };
+      pr.setProperty(k, JSON.stringify(b)); ghiNhatKy_('gui', 0, 'Sổ đang bay hỏng: ' + k + ' – coi như đang bay 7 phút', '');
+    }
+    var het = Number(b.het) > 0 ? Number(b.het) : Number(b.luc) + HAN_DANG_BAY_GIAY * 1000;
+    if (nowMs > het) { pr.deleteProperty(k); return; }
+    a.push(b);
+  });
+  return a;
+}
+/** Nhà maGD có trong mục sổ x? ('*' = mục hỏng, tính cho mọi nhà). */
+function bayCuaGD_(x, ma) { return x.gd === ma || x.gd === '*'; }
+function soByte_(s) { return encodeURIComponent(s).replace(/%[0-9A-F]{2}/g, 'x').length; }
+function ghiDangBay_(ma, ds, nowMs, hetMs) {
+  var v = JSON.stringify({ ma: ma, luc: nowMs, het: Number(hetMs) > 0 ? hetMs : nowMs + HAN_DANG_BAY_GIAY * 1000, ds: ds });
+  if (soByte_(v) > SO_BAY_TOI_DA_BYTE) throw new Error('Sổ đang bay ' + soByte_(v) + ' byte > ' + SO_BAY_TOI_DA_BYTE);
+  PropertiesService.getScriptProperties().setProperty('BAY_' + ma, v);
+}
+function xoaDangBay_(ma) { PropertiesService.getScriptProperties().deleteProperty('BAY_' + ma); }
 function themCon_(q) {
   var ten = sachTen_(q.ten, 30), hd = gioHopLe_(q.hanDen), hv = gioHopLe_(q.hanVe), nh = ngayHocHopLe_(q.ngayHoc);
   if (!ten) return { ok: false, loi: 'Cần tên gọi của con' };

@@ -172,7 +172,7 @@
 
   $('chanTrang').textContent = 'Máy: ' + nenTang + (dungRieng ? ' · mở từ Màn hình chính' : ' · mở trong trình duyệt') + ' · trang v5';
   $('doiMa').onclick = function (e) { e.preventDefault(); if (confirm('Đổi sang mã gia đình khác?')) { luu.set('gdcm_k', ''); location.href = GOC; } };
-  var VAI = !K ? '' : /^H[0-9A-F]{11}$/.test(K) ? 'con' : /^P[0-9A-F]{11}$/.test(K) ? 'bome' : 'quanTri';
+  var VAI = !K ? '' : /^H(?:[0-9A-F]{11}|[0-9A-F]{21})$/.test(K) ? 'con' : /^P(?:[0-9A-F]{11}|[0-9A-F]{21})$/.test(K) ? 'bome' : 'quanTri';
 
   // ---- MÁY CỦA CON: không cần thông báo đẩy, chỉ 2 nút (chạy được cả trong Zalo / Safari) ----
   if (VAI === 'con') {
@@ -342,11 +342,35 @@
         return '<div class="con-o"><b>' + esc(g.ten) + '</b> <span class="mo">' + (g.trangThai === 'HOAT_DONG' ? 'đang dùng' : 'TẠM DỪNG') + ' · ' + g.soCon + ' con · ' + g.soMay + ' máy bố mẹ</span>' +
           '<div class="link">Bố mẹ: ' + esc(lb) + '</div><button class="nho phu" data-chep="' + esc(lb) + '">Sao chép link bố mẹ</button> ' +
           '<div class="link">Con: ' + esc(lc) + '</div><button class="nho phu" data-chep="' + esc(lc) + '">Sao chép link con</button> ' +
-          '<button class="nho phu" data-gd="' + esc(g.maGD) + '" data-bat="' + (g.trangThai === 'HOAT_DONG' ? '0' : '1') + '">' + (g.trangThai === 'HOAT_DONG' ? 'Tạm dừng nhà này' : 'Mở lại') + '</button></div>';
+          '<button class="nho phu" data-gd="' + esc(g.maGD) + '" data-bat="' + (g.trangThai === 'HOAT_DONG' ? '0' : '1') + '">' + (g.trangThai === 'HOAT_DONG' ? 'Tạm dừng nhà này' : 'Mở lại') + '</button> ' +
+          '<button class="nho phu" data-doima="con" data-gdm="' + esc(g.maGD) + '">Đổi link con</button> ' +
+          '<button class="nho phu" data-doima="bome" data-gdm="' + esc(g.maGD) + '">Đổi link bố mẹ (link bị lộ)</button>' +
+          (g.trangThai === 'TAM_DUNG' ? ' <button class="nho phu" data-xoa="' + esc(g.maGD) + '" data-ten="' + esc(g.ten) + '">Xóa hẳn nhà này</button>' : '') + '</div>';
+      }).join('') + (r.xoaDo || []).map(function (m) {
+        return '<div class="con-o"><b>Nhà ' + esc(m) + '</b> <span class="mo">đã xóa gần hết – còn bước dọn cuối</span> <button class="nho phu" data-hoantat="' + esc(m) + '">Hoàn tất xóa</button></div>';
       }).join('') || '<div class="mo">Chưa có gia đình nào.</div>';
+      Array.prototype.forEach.call(document.querySelectorAll('[data-hoantat]'), function (b) {
+        b.onclick = function () { api('xoaGiaDinh', { maGD: b.getAttribute('data-hoantat') }).then(function (r) { alert(r.ok ? 'Đã hoàn tất xóa.' : r.loi); return veGD(); }); };
+      });
       Array.prototype.forEach.call(document.querySelectorAll('[data-chep]'), function (b) { b.onclick = function () { chep(b.getAttribute('data-chep'), b); }; });
       Array.prototype.forEach.call(document.querySelectorAll('[data-gd]'), function (b) {
-        b.onclick = function () { if (b.getAttribute('data-bat') === '0' && !confirm('Tạm dừng: nhà này không dùng được app nữa. Tiếp tục?')) return; api('dungGiaDinh', { maGD: b.getAttribute('data-gd'), bat: b.getAttribute('data-bat') === '1' }).then(veGD); };
+        b.onclick = function () { if (b.getAttribute('data-bat') === '0' && !confirm('Tạm dừng: nhà này không dùng được app nữa, các thông báo chưa gửi bị hủy. Tiếp tục?')) return;
+          api('dungGiaDinh', { maGD: b.getAttribute('data-gd'), bat: b.getAttribute('data-bat') === '1' }).then(function (r) {
+            if (r && r.ok && r.trangThai === 'TAM_DUNG') alert('Đã tạm dừng. Đã hủy ' + r.huy + ' thông báo chưa gửi.' + (r.dangBay ? ' Lưu ý: ' + r.ghiChu + '.' : ''));
+            else if (r && !r.ok) alert(r.loi);
+            return veGD(); }); };
+      });
+      Array.prototype.forEach.call(document.querySelectorAll('[data-xoa]'), function (b) {
+        b.onclick = function () { var ten = b.getAttribute('data-ten');
+          var go = prompt('XÓA HẲN mọi dữ liệu của "' + ten + '" (con, giờ bấm, máy, thông báo). KHÔNG khôi phục được. Gõ đúng tên nhà để xác nhận:');
+          if (go === null) return;
+          api('xoaGiaDinh', { maGD: b.getAttribute('data-xoa'), xacNhan: go }).then(function (r) { alert(r.ok ? 'Đã xóa hẳn "' + ten + '".' : r.loi); return veGD(); }); };
+      });
+      Array.prototype.forEach.call(document.querySelectorAll('[data-doima]'), function (b) {
+        b.onclick = function () { var bm = b.getAttribute('data-doima') === 'bome';
+          if (!confirm(bm ? 'Đổi link bố mẹ: link cũ hết hiệu lực NGAY, các máy bố mẹ đã bật thông báo bị hủy – bố mẹ phải mở link mới và bật lại. Tiếp tục?' : 'Đổi link con: link con cũ hết hiệu lực NGAY. Tiếp tục?')) return;
+          api('doiMaGiaDinh', { maGD: b.getAttribute('data-gdm'), loai: bm ? 'bome' : 'con', huyMay: bm }).then(function (r) {
+            alert(r.ok ? 'Đã đổi. Gửi link mới cho gia đình.' + (bm ? ' Đã hủy ' + r.soMayHuy + ' máy.' : '') : r.loi); return veGD(); }); };
       });
     });
   }
